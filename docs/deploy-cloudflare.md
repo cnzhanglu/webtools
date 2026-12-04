@@ -1,6 +1,6 @@
 # Cloudflare Pages 部署指南
 
-本工具箱是纯静态站点，零后端，适合 Cloudflare Pages 免费托管。
+本工具箱是纯静态站点，零后端，适合 Cloudflare Pages 免费托管。[Go 单二进制](local-server.md) 只在独立 GitHub Actions 工作流中打包，产物上传到 Releases，不作为网页静态资源，也不需要改 Pages 构建设置。
 
 ## 你需要准备
 

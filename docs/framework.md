@@ -94,7 +94,7 @@ python3 scripts/check-compat.py --baseline chrome86,go-webview-linux
 
 推送到 `dev` / `main` 或 PR 时，GitHub Actions（`compat-check.yml`）自动运行上述三项检查。
 
-Go 本地服务构建已迁移至独立仓库 [webtools-goBuild](https://github.com/cnzhanglu/webtools-goBuild)，本仓库 CI 不包含 Go build。
+[Go 单二进制](local-server.md) 由独立的 `local-binary.yml` 工作流构建：`dev` 生成测试附件，`main` 发布到本仓库 Releases。产物不写回静态网站目录，网页部署不依赖 Go。
 
 ## 浏览器 / WebView 兼容性
 

@@ -1,66 +1,38 @@
 # 本地服务（Go 单二进制）
 
-工具箱除 `file://` 双击、Cloudflare Pages 在线访问外，提供 **Go 单二进制** 本地分发方式：下载即可运行，无需安装 Python 或 Node。
+直接打开根目录的 `index.html` 即可使用大部分工具；需要本地 HTTP 或在支持的浏览器中启用 PWA 时，可以运行 Go 单二进制。它只托管嵌入的静态站点，不依赖 Go、Python 或 Node 运行，也不提供额外的本地 DNS API 或 WebView。
 
-> Go 构建与发布已独立至仓库 **[webtools-goBuild](https://github.com/cnzhanglu/webtools-goBuild)**。本仓库（webtools）仅维护静态前端；**本地增强功能**（如 DNS 拨测）仅在 goBuild 仓库实现。
+## 下载与运行
 
-## 适用场景
+1. 打开 [WebTools Releases](https://github.com/cnzhanglu/webtools/releases/latest)，按下表选择并解压；如需校验，下载同一 Release 的 `SHA256SUMS`。
+2. Linux / macOS 在终端运行 `./webtools`；Windows 运行 `webtools.exe`（PowerShell 中可用 `.\webtools.exe`）。
+3. 程序会在支持的桌面环境尝试打开默认浏览器。无图形界面或打开失败时，手动访问终端显示的 URL（默认 `http://127.0.0.1:8080`）。
+4. 在终端按 Ctrl+C 停止服务。
 
-- 内网/离线环境快速部署工具箱
-- 不想配置 `python3 -m http.server` 或 `npx serve`
-- 需要本机 DNS 拨测等 `/api/*` 能力（仅 goBuild 二进制提供）
+| 系统 | Intel / AMD 64 位 | ARM64（包括 Apple Silicon） |
+|---|---|---|
+| Windows | `webtools-windows-amd64.zip` | `webtools-windows-arm64.zip` |
+| macOS | `webtools-darwin-amd64.tar.gz` | `webtools-darwin-arm64.tar.gz` |
+| Linux | `webtools-linux-amd64.tar.gz` | `webtools-linux-arm64.tar.gz` |
 
-## 获取与运行
+## 参数
 
-### 方式一：GitHub Release（推荐）
+| 参数 | 说明 |
+|---|---|
+| `--host` | 默认 `127.0.0.1`，只允许本机访问；需要局域网共享时可设为 `0.0.0.0`。服务没有鉴权，不宜暴露到公网。 |
+| `--port` | 默认 `8080`。端口被占用时尝试后续端口，显示并打开实际监听端口；`0` 表示由系统分配。 |
+| `--open=false` | 不自动打开浏览器，适合后台或命令行使用。 |
+| `--version` | 显示构建时嵌入的 WebTools 提交 SHA。 |
 
-1. 打开 [webtools-goBuild Releases](https://github.com/cnzhanglu/webtools-goBuild/releases)，下载对应平台文件
-2. 解压后运行可执行文件
-3. 浏览器访问 **http://127.0.0.1:8080**（首页为**门户**，可选择静态工具箱或本地增强工具）
+## 构建与发布
 
-### 方式二：自行编译
+[Local binary](https://github.com/cnzhanglu/webtools/actions/workflows/local-binary.yml) 从当前提交提取静态文件，在 GitHub Actions 临时目录构建六个平台。推送 `dev` 生成 Actions 测试附件，不发布 Release；推送 `main` 在六个包构建成功后发布到本仓库 Releases。Release 与提交一一对应，附带校验和。
 
-见 [webtools-goBuild README](https://github.com/cnzhanglu/webtools-goBuild/blob/main/README.md)。
+构建脚本和 Go 源码在 `.github/local-binary/`。本地构建时需要 Bash、Git、Go 1.22+ 和 Python 3；网页发布不运行这套流程。脚本嵌入的是当前 **已提交** 的静态文件：
 
-## URL 结构（goBuild 门户）
-
-| 路径 | 说明 |
-|------|------|
-| `/` | 门户选择页 |
-| `/webtools/` | 与线上一致的静态工具箱（原整站挂载于此） |
-| `/local/` | 本地增强工具列表 |
-| `/local/dns-probe/` | DNS 拨测（依赖 `/api/dns/*`） |
-| `/webtools/sw.js` | 工具箱子站 Service Worker |
-| `GET /api/health` | 健康检查 |
-| `GET /api/capabilities` | 版本与能力协商 |
-| `POST /api/dns/query` | DNS 单次查询 |
-| `POST /api/dns/compare` | 双 DNS 对比 |
-
-API 契约见 [webtools-goBuild docs/api-dns.md](https://github.com/cnzhanglu/webtools-goBuild/blob/main/docs/api-dns.md)。
-
-## CLI 参数
-
-```
-webtools [flags]
-
-  --host string   监听地址（默认 127.0.0.1）
-  --port int      端口（默认 8080；被占用时自动尝试后续端口）
-  --open          启动后打开系统默认浏览器
-  --version       打印版本并退出
+```bash
+bash .github/local-binary/build.sh test
+bash .github/local-binary/build.sh build linux amd64 "${TMPDIR:-/tmp}/webtools-release"
 ```
 
-可选 **webtools-gui** 构建提供内嵌 WebView 窗口，默认加载门户首页。
-
-## 发布流程（维护者）
-
-1. 合并 webtools 前端变更到 `main`
-2. 在 **webtools-goBuild** 仓库同步静态资源并打 tag：`git tag v0.2.0 && git push origin v0.2.0`
-
-## 与其他本地运行方式对比
-
-| 方式 | 额外运行时 | 浏览器 | DNS API |
-|------|------------|--------|---------|
-| Release 二进制 | 无 | 需要 | 有 |
-| `python3 -m http.server` | Python | 需要 | 无 |
-| `file://` 双击 | 无 | 需要 | 无 |
-| Cloudflare Pages | 无 | 需要 | 无 |
+[旧 goBuild Releases](https://github.com/cnzhanglu/webtools-goBuild/releases) 只作为历史下载入口。

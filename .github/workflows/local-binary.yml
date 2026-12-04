@@ -1,0 +1,99 @@
+name: Local binary
+
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-binary-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - run: node tests/run-tests.js
+      - run: bash .github/local-binary/build.sh test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, darwin, windows]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Build from this commit
+        env:
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: bash .github/local-binary/build.sh build "$TARGET_OS" "$TARGET_ARCH" "$RUNNER_TEMP/webtools-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webtools-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/webtools-release/webtools-*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: webtools-*
+          path: ${{ runner.temp }}/webtools-release
+          merge-multiple: true
+      - name: Publish or resume the release for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: ${{ runner.temp }}/webtools-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          archives=(
+            webtools-linux-amd64.tar.gz webtools-linux-arm64.tar.gz
+            webtools-darwin-amd64.tar.gz webtools-darwin-arm64.tar.gz
+            webtools-windows-amd64.zip webtools-windows-arm64.zip
+          )
+          sha256sum "${archives[@]}" > SHA256SUMS
+          tag="binary-${GITHUB_SHA:0:12}"
+          if draft="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null)"; then
+            if [[ "$draft" == false ]]; then
+              echo "$tag is already published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "WebTools ${GITHUB_SHA:0:12}" \
+              --notes "Source: https://github.com/$GH_REPO/commit/$GITHUB_SHA. Standalone static HTTP server; see SHA256SUMS for the six downloads."
+          fi
+          gh release upload "$tag" --clobber "${archives[@]}" SHA256SUMS
+          # An old rerun must not move the Latest link away from current main.
+          main_sha="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')"
+          latest=false
+          if [[ "$main_sha" == "$GITHUB_SHA" ]]; then latest=true; fi
+          gh release edit "$tag" --draft=false --latest="$latest"

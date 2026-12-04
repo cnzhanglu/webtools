@@ -93,31 +93,21 @@
 
 ## 本地运行
 
-### 方式一：Go 单二进制（推荐，无需 Python/Node）
+### 方式一：本地双击（推荐）
 
-从 [webtools-goBuild Releases](https://github.com/cnzhanglu/webtools-goBuild/releases) 下载对应平台的 `webtools` 可执行文件，运行后访问 `http://127.0.0.1:8080`。
+下载并解压本仓库后，直接打开根目录的 `index.html`（`file://` 协议，PWA 不启用）。
 
-```bash
-./webtools              # 默认 127.0.0.1:8080（端口占用时自动递增）
-./webtools --open       # 启动并打开浏览器
-./webtools --host 0.0.0.0 --port 9000   # 局域网可访问
-```
+### 方式二：Go 单二进制（需要本地 HTTP 时）
 
-Go 构建源码在独立仓库 [cnzhanglu/webtools-goBuild](https://github.com/cnzhanglu/webtools-goBuild)。详见 [docs/local-server.md](docs/local-server.md)。
-
-### 方式二：简易 HTTP 服务
+从 [本仓库 Releases](https://github.com/cnzhanglu/webtools/releases/latest) 下载对应平台和架构的压缩包，解压并运行 `webtools`（Windows 为 `webtools.exe`）。不需要安装 Go、Python 或 Node。支持自动打开默认浏览器；如果没打开，访问终端显示的地址，默认是 `http://127.0.0.1:8080`。
 
 ```bash
-python3 -m http.server 8080
-# 或
-npx serve .
+./webtools                           # 启动并尝试打开默认浏览器
+./webtools --open=false              # 只启动服务
+./webtools --host 0.0.0.0 --port 9000 # 允许局域网访问
 ```
 
-访问 `http://localhost:8080`。
-
-### 方式三：本地双击
-
-直接打开根目录 `index.html`（`file://` 协议，PWA 不启用）。
+选包、参数和维护流程见 [docs/local-server.md](docs/local-server.md)。
 
 ## 开发约定
 
