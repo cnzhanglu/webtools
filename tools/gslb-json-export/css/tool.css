@@ -665,13 +665,17 @@ body.graph-modal-open {
 }
 
 #rrs-member-status,
-#rrs-member-scope {
+#rrs-member-scope,
+#dc-member-dc,
+#dc-member-filter,
+#dc-member-status {
   padding: 7px 10px;
   border: 1px solid #d0d7e3;
   border-radius: 7px;
   background: #fff;
 }
-#rrs-member-status {
+#rrs-member-status,
+#dc-member-status {
   margin-bottom: 12px;
 }
 

@@ -633,6 +633,69 @@ var GslbCommands = (function () {
     return result;
   }
 
+  /** 只读取 data_center.gmembers，包括没有绑定到任何地址池的服务成员。 */
+  function collectDcServiceMembers(jsonData) {
+    var dcs = jsonData && jsonData.data_center;
+    var groups = Object.create(null);
+    if (!Array.isArray(dcs)) return [];
+    dcs.forEach(function (dc) {
+      if (!dc || typeof dc.name !== 'string' || !dc.name || !Array.isArray(dc.gmembers)) return;
+      dc.gmembers.forEach(function (gm) {
+        if (!gm || typeof gm.gmember_name !== 'string' || !gm.gmember_name) return;
+        var members = groups[dc.name] || (groups[dc.name] = Object.create(null));
+        if (members[gm.gmember_name]) return;
+        members[gm.gmember_name] = {
+          name: gm.gmember_name,
+          ip: gm.ip,
+          port: gm.port,
+          status: [true, false, 'yes', 'no', '1', '0', 1, 0].indexOf(gm.enable) === -1
+            ? '' : formatStatus(gm.enable)
+        };
+      });
+    });
+    return Object.keys(groups).sort().map(function (dcName) {
+      var members = groups[dcName];
+      return {
+        name: dcName,
+        members: Object.keys(members).sort().map(function (name) { return members[name]; })
+      };
+    });
+  }
+
+  // 不猜测设备 CLI 的转义语法：名称必须是可安全拼进命令的单个参数。
+  function isDcMemberCliName(name) {
+    return typeof name === 'string' && /^[A-Za-z0-9_.:@\u3400-\u9fff-]+$/.test(name)
+      && !/\s/.test(name);
+  }
+
+  /** 精确匹配同一 DC 内所选成员名；同 IP 的其他成员不会一起生成命令。 */
+  function buildDcServiceMemberCommands(dc, selectedNames, status) {
+    var result = { lines: [], error: '' };
+    function fail(message) {
+      return { lines: [], error: message };
+    }
+    if (status !== 'enable' && status !== 'disable') return fail('请选择 enable 或 disable');
+    if (!dc) return fail('请先选择数据中心');
+    if (!Array.isArray(selectedNames) || !selectedNames.length) return fail('请至少勾选一个服务成员');
+    if (!isDcMemberCliName(dc.name)) return fail('数据中心名含未支持的 CLI 字符，未生成命令');
+
+    var names = Object.create(null);
+    dc.members.forEach(function (member) { names[member.name] = true; });
+    var seen = Object.create(null);
+    for (var i = 0; i < selectedNames.length; i++) {
+      var name = selectedNames[i];
+      if (!isDcMemberCliName(name)) return fail('所选成员名含未支持的 CLI 字符，未生成命令');
+      if (!names[name]) return fail('所选成员不属于当前数据中心，未生成命令');
+      if (seen[name]) continue;
+      seen[name] = true;
+      result.lines.push('modify gslb service-member'
+        + ' datacenter-name ' + dc.name
+        + ' member-name ' + name
+        + ' status ' + status);
+    }
+    return result;
+  }
+
   return {
     ALGO_MAP_PREF: ALGO_MAP_PREF,
     ALGO_MAP_ALT: ALGO_MAP_ALT,
@@ -650,6 +713,8 @@ var GslbCommands = (function () {
     buildRrsMemberPickerItems: buildRrsMemberPickerItems,
     buildRrsMemberModifyCommand: buildRrsMemberModifyCommand,
     buildRrsMemberCommands: buildRrsMemberCommands,
+    collectDcServiceMembers: collectDcServiceMembers,
+    buildDcServiceMemberCommands: buildDcServiceMemberCommands,
     buildRrsMemberCommandsForScope: buildRrsMemberCommandsForScope
   };
 })();

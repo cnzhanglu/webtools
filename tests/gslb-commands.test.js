@@ -622,4 +622,55 @@ module.exports = function (test, assert, assertEq) {
       assert(current.lines.every(function (line) { return line.indexOf(' type ' + type.toLowerCase() + ' ') !== -1; }));
     });
   });
+  var DC_MEMBER_FIXTURE = {
+    data_center: [
+      { name: 'dc_a', gmembers: [
+        { gmember_name: 'shared', ip: '192.0.2.1', enable: 'yes' },
+        { gmember_name: 'standalone', ip: '192.0.2.1', enable: 'no' },
+        { gmember_name: 'no_ip' },
+        { gmember_name: 'shared', ip: '192.0.2.1' }
+      ] },
+      { name: 'dc_b', gmembers: [{ gmember_name: 'different', ip: '192.0.2.1' }, { gmember_name: 'shared' }] },
+      { name: 'empty', gmembers: [] },
+      null
+    ],
+    gpool: [{ name: 'pool', gmember_list: [{ dc_name: 'dc_a', gmember_name: 'shared', enable: 'no' }] }]
+  };
+
+  test('DC 成员来自 DC 对象，包含未绑定地址池和无 IP 的成员', function () {
+    var dcs = GslbCommands.collectDcServiceMembers(DC_MEMBER_FIXTURE);
+    assertEq(dcs.length, 2);
+    assertEq(dcs[0].name, 'dc_a');
+    assertEq(dcs[0].members.map(function (gm) { return gm.name; }).join(','), 'no_ip,shared,standalone');
+    assertEq(dcs[0].members[0].status, '');
+    assertEq(dcs[0].members[1].status, 'enable');
+    assertEq(dcs[0].members[2].status, 'disable');
+    assertEq(GslbCommands.collectDcServiceMembers({ data_center: {} }).length, 0);
+  });
+
+  test('DC 启停按所选 DC 和成员名生成，不因 IP 相同扩大范围', function () {
+    var dcs = GslbCommands.collectDcServiceMembers(DC_MEMBER_FIXTURE);
+    var result = GslbCommands.buildDcServiceMemberCommands(dcs[0], ['standalone', 'standalone', 'no_ip'], 'disable');
+    assertEq(result.lines.length, 2);
+    assertEq(result.lines[0], 'modify gslb service-member datacenter-name dc_a member-name standalone status disable');
+    assertEq(result.lines[1], 'modify gslb service-member datacenter-name dc_a member-name no_ip status disable');
+    var other = GslbCommands.buildDcServiceMemberCommands(dcs[1], ['shared'], 'enable');
+    assertEq(other.lines[0], 'modify gslb service-member datacenter-name dc_b member-name shared status enable');
+  });
+
+  test('DC 启停拒绝错误状态、跨 DC 选择及多条命令注入', function () {
+    var dc = GslbCommands.collectDcServiceMembers(DC_MEMBER_FIXTURE)[0];
+    [
+      [dc, ['shared'], 'invalid'],
+      [null, ['shared'], 'enable'],
+      [dc, [], 'enable'],
+      [dc, ['shared', 'different'], 'enable'],
+      [{ name: 'dc_a', members: [{ name: 'x\nother' }] }, ['x\nother'], 'enable'],
+      [{ name: 'dc_a;', members: [{ name: 'shared' }] }, ['shared'], 'disable']
+    ].forEach(function (args) {
+      var result = GslbCommands.buildDcServiceMemberCommands.apply(null, args);
+      assert(result.error, '应提示原因');
+      assertEq(result.lines.length, 0);
+    });
+  });
 };
