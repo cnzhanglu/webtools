@@ -22,7 +22,6 @@ var GslbApp = (function () {
   var pref = null;
   var availableFields = { domain: [], pool: [], member: [] };
   var dcMemberIndex = {};
-  var dcServiceMembers = [];
   var previewColumns = [];
   var previewRows = [];
   var displayRows = [];
@@ -115,31 +114,9 @@ var GslbApp = (function () {
     });
     document.getElementById('btn-cmds-copy').addEventListener('click', copyCmds);
     document.getElementById('btn-cmds-download').addEventListener('click', downloadCmdsTxt);
-    document.getElementById('btn-dc-member').addEventListener('click', showDcMemberModal);
-    document.getElementById('dc-member-dc').addEventListener('change', function () {
-      document.getElementById('dc-member-filter').value = '';
-      renderDcServiceMembers();
-    });
-    document.getElementById('dc-member-filter').addEventListener('input', renderDcServiceMembers);
-    document.getElementById('dc-member-list').addEventListener('change', clearDcMemberCommands);
-    document.getElementById('dc-member-status').addEventListener('change', clearDcMemberCommands);
-    document.getElementById('btn-dc-member-generate').addEventListener('click', generateDcMemberCommands);
-    document.getElementById('btn-dc-member-copy').addEventListener('click', function () {
-      var command = document.getElementById('dc-member-pre').textContent;
-      if (command) BocUtils.copyText(command);
-    });
-    document.getElementById('btn-close-dc-member').addEventListener('click', hideDcMemberModal);
-    document.getElementById('dc-member-overlay').addEventListener('click', function (e) {
-      if (e.target === this) hideDcMemberModal();
-    });
-    document.getElementById('dc-member-overlay').addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') {
-        hideDcMemberModal();
-        document.getElementById('btn-dc-member').focus();
-      }
-    });
     document.getElementById('btn-rrs-member').addEventListener('click', showRrsMemberModal);
     document.getElementById('rrs-member-scope').addEventListener('change', renderRrsMemberScope);
+    document.getElementById('rrs-member-cli-mode').addEventListener('change', updateRrsMemberCliMode);
     document.getElementById('rrs-member-list').addEventListener('change', clearRrsMemberCommands);
     document.getElementById('rrs-member-manual-ips').addEventListener('input', clearRrsMemberCommands);
     document.getElementById('rrs-member-status').addEventListener('change', clearRrsMemberCommands);
@@ -483,9 +460,6 @@ var GslbApp = (function () {
   function loadJsonFile(file) {
     var reader = new FileReader();
     reader.onload = function (ev) {
-      dcServiceMembers = [];
-      updateDcMemberButton();
-      hideDcMemberModal();
       try {
         jsonData = JSON.parse(ev.target.result);
       } catch (err) {
@@ -493,8 +467,6 @@ var GslbApp = (function () {
         jsonData = null;
         return;
       }
-      dcServiceMembers = GslbCommands.collectDcServiceMembers(jsonData);
-      updateDcMemberButton();
       dcMemberIndex = GslbProcess.buildDcMemberIndex(jsonData);
       availableFields = GslbProcess.collectAvailableFields(jsonData, dcMemberIndex);
       previewColumns = [];
@@ -1007,112 +979,6 @@ var GslbApp = (function () {
     BocUtils.downloadBlob(currentCmdsText, filename, 'text/plain;charset=utf-8');
   }
 
-  function updateDcMemberButton() {
-    var button = document.getElementById('btn-dc-member');
-    button.disabled = !dcServiceMembers.length;
-    button.title = button.disabled ? '请先导入含有 DC 服务成员的 JSON' : '按数据中心生成服务成员启停命令';
-  }
-
-  function selectedDc() {
-    var value = document.getElementById('dc-member-dc').value;
-    return value === '' ? null : dcServiceMembers[Number(value)];
-  }
-
-  function showDcMemberModal() {
-    if (!dcServiceMembers.length) return;
-    var select = document.getElementById('dc-member-dc');
-    select.textContent = '';
-    var choice = document.createElement('option');
-    choice.value = '';
-    choice.textContent = '请选择数据中心';
-    select.appendChild(choice);
-    dcServiceMembers.forEach(function (dc, i) {
-      var option = document.createElement('option');
-      option.value = String(i);
-      option.textContent = dc.name + '（' + dc.members.length + '）';
-      select.appendChild(option);
-    });
-    select.value = '';
-    document.getElementById('dc-member-filter').value = '';
-    document.getElementById('dc-member-status').value = '';
-    renderDcServiceMembers();
-    document.getElementById('dc-member-overlay').classList.add('visible');
-    select.focus();
-  }
-
-  function hideDcMemberModal() {
-    document.getElementById('dc-member-overlay').classList.remove('visible');
-    clearDcMemberCommands();
-  }
-
-  function clearDcMemberCommands() {
-    var warning = document.getElementById('dc-member-warning');
-    warning.textContent = '';
-    warning.style.display = 'none';
-    document.getElementById('dc-member-pre').textContent = '';
-    document.getElementById('btn-dc-member-copy').disabled = true;
-  }
-
-  function renderDcServiceMembers() {
-    clearDcMemberCommands();
-    var dc = selectedDc();
-    var filter = document.getElementById('dc-member-filter').value.trim().toLowerCase();
-    var list = document.getElementById('dc-member-list');
-    list.textContent = '';
-    var entries = document.createDocumentFragment();
-    if (dc) dc.members.forEach(function (member, i) {
-      var ip = member.ip == null ? '' : String(member.ip);
-      if (filter && member.name.toLowerCase().indexOf(filter) === -1 && ip.toLowerCase().indexOf(filter) === -1) return;
-      var label = document.createElement('label');
-      label.className = 'rrs-member-option';
-      var checkbox = document.createElement('input');
-      checkbox.type = 'checkbox';
-      checkbox.value = String(i);
-      var body = document.createElement('span');
-      body.className = 'rrs-member-option-text';
-      var name = document.createElement('span');
-      name.textContent = member.name;
-      var details = document.createElement('span');
-      details.className = 'rrs-member-option-meta';
-      details.textContent = 'IP：' + (ip || '—') + '　端口：' + (member.port || '—')
-        + '　状态：' + (member.status === 'enable' ? '启用' : member.status === 'disable' ? '禁用' : '未知');
-      body.appendChild(name);
-      body.appendChild(details);
-      label.appendChild(checkbox);
-      label.appendChild(body);
-      entries.appendChild(label);
-    });
-    if (!entries.firstChild) {
-      var empty = document.createElement('div');
-      empty.className = 'rrs-member-empty';
-      empty.textContent = dc ? '没有匹配的服务成员' : '请先选择数据中心';
-      entries.appendChild(empty);
-    }
-    list.appendChild(entries);
-  }
-
-  function generateDcMemberCommands() {
-    clearDcMemberCommands();
-    var dc = selectedDc();
-    var checked = document.querySelectorAll('#dc-member-list input:checked');
-    var names = [];
-    if (dc) {
-      for (var i = 0; i < checked.length; i++) {
-        var member = dc.members[Number(checked[i].value)];
-        names.push(member && member.name);
-      }
-    }
-    var result = GslbCommands.buildDcServiceMemberCommands(dc, names, document.getElementById('dc-member-status').value);
-    if (result.error) {
-      var warning = document.getElementById('dc-member-warning');
-      warning.textContent = result.error;
-      warning.style.display = '';
-      return;
-    }
-    document.getElementById('dc-member-pre').textContent = result.lines.join('\n');
-    document.getElementById('btn-dc-member-copy').disabled = !result.lines.length;
-  }
-
   /** 选择或输入变化后，必须重新生成才能复制，避免复制过期命令。 */
   function clearRrsMemberCommands() {
     currentRrsMemberText = '';
@@ -1122,12 +988,20 @@ var GslbApp = (function () {
     document.getElementById('btn-rrs-member-copy').disabled = true;
   }
 
+  /** 切换命令类型只清除旧输出，不清除成员勾选或手工输入。 */
+  function updateRrsMemberCliMode() {
+    clearRrsMemberCommands();
+    document.getElementById('rrs-member-dc-hint').hidden =
+      document.getElementById('rrs-member-cli-mode').value !== 'dc';
+  }
+
   /** 清空并关闭旧成员命令，避免重新筛选、导入或切换域名后误用。 */
   function resetRrsMemberModal() {
     var overlay = document.getElementById('rrs-member-overlay');
     if (!overlay) return;
     overlay.classList.remove('visible');
-    clearRrsMemberCommands();
+    document.getElementById('rrs-member-cli-mode').value = 'rrs';
+    updateRrsMemberCliMode();
     document.getElementById('rrs-member-meta').textContent = '';
     document.getElementById('rrs-member-scope').value = 'current';
     document.getElementById('rrs-member-list').innerHTML = '';
@@ -1247,7 +1121,8 @@ var GslbApp = (function () {
       document.getElementById('rrs-member-manual-ips').value,
       document.getElementById('rrs-member-status').value,
       dcMemberIndex,
-      document.getElementById('rrs-member-scope').value
+      document.getElementById('rrs-member-scope').value,
+      document.getElementById('rrs-member-cli-mode').value
     );
     currentRrsMemberText = result.lines.join('\n');
     document.getElementById('rrs-member-pre').textContent = currentRrsMemberText;

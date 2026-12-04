@@ -74,7 +74,6 @@
       <button class="btn btn-success btn-sm" id="btn-export-display" type="button" disabled title="请先导入 JSON 并点击「预览」">💾 导出显示 CSV</button>
       <button class="btn btn-outline btn-sm" id="btn-view-graph" type="button" disabled title="请先在表格中点击一行选择域名">查看关系图</button>
       <button class="btn btn-outline btn-sm" id="btn-rrs-member" type="button" disabled title="请先在表格中点击一行选择域名">成员启停命令</button>
-      <button class="btn btn-outline btn-sm" id="btn-dc-member" type="button" disabled title="请先导入含有 DC 服务成员的 JSON">DC 服务成员启停</button>
       <button class="btn btn-outline btn-sm" id="btn-gen-cmds" type="button" disabled title="请先导入 JSON 并点击「预览」">⚙ 生成创建命令</button>
     </div>
     <div class="panel-body" id="view-table">
@@ -106,47 +105,10 @@
   </div>
 </div>
 
-<!-- DC 服务成员对象启停：不绑定域名或地址池 -->
-<div class="modal-overlay" id="dc-member-overlay">
-  <div class="modal-box modal-box-wide" role="dialog" aria-modal="true" aria-labelledby="dc-member-title">
-    <div class="modal-header" id="dc-member-title">DC 服务成员启停命令</div>
-    <div class="modal-body rrs-member-body">
-      <div class="cmds-meta">修改 DC 下的服务成员对象，可能影响引用它的所有地址池与域名。这里只生成命令，请核对后再执行。</div>
-      <div class="rrs-member-scope-row">
-        <label class="rrs-member-label" for="dc-member-dc">数据中心</label>
-        <select id="dc-member-dc"></select>
-        <label class="rrs-member-label" for="dc-member-filter">筛选成员</label>
-        <input id="dc-member-filter" type="search" placeholder="成员名或 IP" autocomplete="off">
-      </div>
-      <div class="rrs-member-form">
-        <div>
-          <div class="rrs-member-label">当前 DC 的服务成员（可多选；筛选变化会清空勾选）</div>
-          <div class="rrs-member-list" id="dc-member-list"></div>
-        </div>
-        <div class="rrs-member-inputs">
-          <label class="rrs-member-label" for="dc-member-status">目标状态</label>
-          <select id="dc-member-status">
-            <option value="">请选择</option>
-            <option value="disable">disable（隔离）</option>
-            <option value="enable">enable（恢复）</option>
-          </select>
-          <button class="btn btn-primary" id="btn-dc-member-generate" type="button">生成命令</button>
-        </div>
-      </div>
-      <div class="cmds-warning-bar" id="dc-member-warning" role="status" style="display:none"></div>
-      <pre class="cmds-pre" id="dc-member-pre"></pre>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-primary" id="btn-dc-member-copy" type="button" disabled>复制命令</button>
-      <button class="btn btn-outline" id="btn-close-dc-member" type="button">关闭</button>
-    </div>
-  </div>
-</div>
-
-<!-- 当前域名的 RRS 成员启停弹窗 -->
+<!-- 当前域名的成员启停弹窗 -->
 <div class="modal-overlay" id="rrs-member-overlay">
   <div class="modal-box modal-box-wide">
-    <div class="modal-header">RRS 成员启停命令</div>
+    <div class="modal-header">成员启停命令</div>
     <div class="modal-body rrs-member-body">
       <div class="cmds-meta" id="rrs-member-meta"></div>
       <div class="rrs-member-scope-row">
@@ -156,6 +118,14 @@
           <option value="dual">A+AAAA 联合</option>
         </select>
         <span>从完整 JSON 查找同名记录，勾选后按 IP 匹配成员。</span>
+      </div>
+      <div class="rrs-member-scope-row">
+        <label class="rrs-member-label" for="rrs-member-cli-mode">CLI 生成方式</label>
+        <select id="rrs-member-cli-mode">
+          <option value="rrs">RRS 成员</option>
+          <option value="dc">DC 服务成员</option>
+        </select>
+        <span id="rrs-member-dc-hint" hidden>仍按当前域名及 IP 选成员；命令修改 DC 成员本身，可能影响所有引用它的地址池和域名。</span>
       </div>
       <div class="rrs-member-form">
         <div>
@@ -228,7 +198,7 @@
 4. 点击「预览」查看表格；点击列头过滤图标设置该列的匹配方式和关键字；单击行选择域名，双击行或点「查看关系图」打开拓扑弹窗（仅 × 关闭）
 4a. 可选：按列过滤后点「生成创建命令」，可基于当前过滤结果批量生成 create gslb ... 命令；弹窗内支持复制与下载 TXT
 4b. 可选：点击一行选中域名，再点「成员启停命令」；每次打开默认「当前类型」，可切换到「A+AAAA 联合」操作同名记录。直接使用完整 JSON，不受主表过滤影响；缺少一类记录时提示并处理已有类型。勾选列表按服务成员分行，同一 IP 的不同 DC/VS 仍会一起命中；勾选与手工输入 IP 合并匹配，并在各记录内按 DC*VS 去重。联合命令先 A 后 AAAA，各自使用真实 zone，不自动配对 IPv4/IPv6，设备逐条执行。切换范围会清空选择、手工输入和旧命令
-4c. 可选：导入 JSON 后直接点「DC 服务成员启停」，选择 DC，勾选服务成员和目标状态，再生成命令。无需预览或选中域名。它修改服务成员对象，不是某个 pool 内的成员状态。
+4c. 同一弹窗的「CLI 生成方式」默认是「RRS 成员」。切换到「DC 服务成员」不改变选中的域名、记录范围或成员，只将命令改为修改 DC 下的服务成员；同一 DC 成员只输出一次。
 5. 点击「导出全量 CSV」生成全部明细；在预览区点击「导出显示 CSV」仅导出当前过滤后可见行；点击「导出域名列表 CSV」按域名去重聚合导出
 6. 点击「导出域名列表 TXT」可导出空格分隔文本（无标题行）
 7. 点击「导出未引用地址池 CSV」导出未被任何域名引用的地址池（列取自地址池/成员字段选择）

@@ -3,7 +3,7 @@
  *
  * 根据搜索过滤后的域名记录（name + type），收集其依赖的 datacenter、service-member、
  * pool、pool-member，按依赖顺序生成 `create gslb ...` CLI 命令文本；也可针对当前
- * 选中的单个域名，按成员 IP 生成逐 ID 的 RRS 成员启停命令。
+ * 选中的域名，按成员 IP 生成 RRS 成员或 DC 服务成员启停命令。
  *
  * 依赖：GslbProcess（提供索引）、BocIpCidr（统一 IPv4/IPv6 文本）
  * 导出：GslbCommands
@@ -539,18 +539,30 @@ var GslbCommands = (function () {
     return { records: records, warnings: warnings, error: '' };
   }
 
+  // DC 命令直接修改服务成员对象；不猜测设备 CLI 的名称转义语法。
+  function buildDcServiceMemberModifyCommand(member, status) {
+    var safeName = /^[A-Za-z0-9_.:@\u3400-\u9fff-]+$/;
+    if (!safeName.test(member.dcName) || !safeName.test(member.memberName)
+        || /\s/.test(member.dcName) || /\s/.test(member.memberName)) return '';
+    return 'modify gslb service-member'
+      + ' datacenter-name ' + member.dcName
+      + ' member-name ' + member.memberName
+      + ' status ' + status;
+  }
+
   /** IP 在全部目标记录中匹配一次，输出按记录分组，去重保留记录及 zone 边界。 */
-  function buildRrsMemberCommandsForRecords(records, selectedIps, manualIpsText, status, sourceWarnings) {
+  function buildRrsMemberCommandsForRecords(records, selectedIps, manualIpsText, status, sourceWarnings, cliMode) {
     var warnings = sourceWarnings.slice();
     var requested = (selectedIps || []).concat(parseIpList(manualIpsText));
     var normalized = {};
     var requestedOrder = [];
     var matched = [];
     var seenIds = {};
+    var seenDcWarnings = Object.create(null);
     var validStatus = trim(status).toLowerCase();
     var result = { lines: [], warnings: warnings, matched: matched, error: '' };
     var linesByRecord = records.map(function () { return []; });
-    var i, r, rawIp, ip, hit, member, record, key;
+    var i, r, rawIp, ip, hit, member, record, key, dcKey, command;
 
     if (validStatus !== 'enable' && validStatus !== 'disable') {
       result.error = '请选择 enable 或 disable';
@@ -593,13 +605,24 @@ var GslbCommands = (function () {
           } else if (!seenIds[key]) {
             seenIds[key] = true;
             matched.push(member);
-            linesByRecord[r].push(buildRrsMemberModifyCommand(
-              record.zoneName,
-              record.name,
-              record.type,
-              member.id,
-              validStatus
-            ));
+            if (cliMode === 'dc') {
+              dcKey = member.dcName + '\0' + member.memberName;
+              command = buildDcServiceMemberModifyCommand(member, validStatus);
+              if (command) linesByRecord[r].push(command);
+              else if (!seenDcWarnings[dcKey]) {
+                seenDcWarnings[dcKey] = true;
+                warnings.push('服务成员「' + member.dcName + ' / ' + member.memberName
+                  + '」名称含未支持的 CLI 字符，已跳过');
+              }
+            } else {
+              linesByRecord[r].push(buildRrsMemberModifyCommand(
+                record.zoneName,
+                record.name,
+                record.type,
+                member.id,
+                validStatus
+              ));
+            }
           }
         }
       }
@@ -607,92 +630,37 @@ var GslbCommands = (function () {
     }
 
     for (r = 0; r < linesByRecord.length; r++) result.lines = result.lines.concat(linesByRecord[r]);
+    if (cliMode === 'dc') {
+      var seenCommands = Object.create(null);
+      result.lines = result.lines.filter(function (line) {
+        if (seenCommands[line]) return false;
+        seenCommands[line] = true;
+        return true;
+      });
+    }
     return result;
   }
 
   /** 原单记录入口及返回结构保持兼容。 */
-  function buildRrsMemberCommands(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex) {
+  function buildRrsMemberCommands(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex, cliMode) {
     var collected = collectRrsMembersForScope(jsonData, domainKey, 'current', dcMemberIndex);
-    var result = buildRrsMemberCommandsForRecords(collected.records, selectedIps, manualIpsText, status, collected.warnings);
+    var result = buildRrsMemberCommandsForRecords(collected.records, selectedIps, manualIpsText, status, collected.warnings, cliMode);
     result.members = collected.records[0].members;
     result.zoneName = collected.records[0].zoneName;
     return result;
   }
 
   /** 新范围入口：current 直接复用单记录接口，dual 返回各真实记录及联合生成结果。 */
-  function buildRrsMemberCommandsForScope(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex, scope) {
+  function buildRrsMemberCommandsForScope(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex, scope, cliMode) {
     if (scope !== 'dual') {
-      return buildRrsMemberCommands(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex);
+      return buildRrsMemberCommands(jsonData, domainKey, selectedIps, manualIpsText, status, dcMemberIndex, cliMode);
     }
     var collected = collectRrsMembersForScope(jsonData, domainKey, scope, dcMemberIndex);
     if (collected.error) {
       return { lines: [], warnings: collected.warnings, matched: [], records: collected.records, error: collected.error };
     }
-    var result = buildRrsMemberCommandsForRecords(collected.records, selectedIps, manualIpsText, status, collected.warnings);
+    var result = buildRrsMemberCommandsForRecords(collected.records, selectedIps, manualIpsText, status, collected.warnings, cliMode);
     result.records = collected.records;
-    return result;
-  }
-
-  /** 只读取 data_center.gmembers，包括没有绑定到任何地址池的服务成员。 */
-  function collectDcServiceMembers(jsonData) {
-    var dcs = jsonData && jsonData.data_center;
-    var groups = Object.create(null);
-    if (!Array.isArray(dcs)) return [];
-    dcs.forEach(function (dc) {
-      if (!dc || typeof dc.name !== 'string' || !dc.name || !Array.isArray(dc.gmembers)) return;
-      dc.gmembers.forEach(function (gm) {
-        if (!gm || typeof gm.gmember_name !== 'string' || !gm.gmember_name) return;
-        var members = groups[dc.name] || (groups[dc.name] = Object.create(null));
-        if (members[gm.gmember_name]) return;
-        members[gm.gmember_name] = {
-          name: gm.gmember_name,
-          ip: gm.ip,
-          port: gm.port,
-          status: [true, false, 'yes', 'no', '1', '0', 1, 0].indexOf(gm.enable) === -1
-            ? '' : formatStatus(gm.enable)
-        };
-      });
-    });
-    return Object.keys(groups).sort().map(function (dcName) {
-      var members = groups[dcName];
-      return {
-        name: dcName,
-        members: Object.keys(members).sort().map(function (name) { return members[name]; })
-      };
-    });
-  }
-
-  // 不猜测设备 CLI 的转义语法：名称必须是可安全拼进命令的单个参数。
-  function isDcMemberCliName(name) {
-    return typeof name === 'string' && /^[A-Za-z0-9_.:@\u3400-\u9fff-]+$/.test(name)
-      && !/\s/.test(name);
-  }
-
-  /** 精确匹配同一 DC 内所选成员名；同 IP 的其他成员不会一起生成命令。 */
-  function buildDcServiceMemberCommands(dc, selectedNames, status) {
-    var result = { lines: [], error: '' };
-    function fail(message) {
-      return { lines: [], error: message };
-    }
-    if (status !== 'enable' && status !== 'disable') return fail('请选择 enable 或 disable');
-    if (!dc) return fail('请先选择数据中心');
-    if (!Array.isArray(selectedNames) || !selectedNames.length) return fail('请至少勾选一个服务成员');
-    if (!isDcMemberCliName(dc.name)) return fail('数据中心名含未支持的 CLI 字符，未生成命令');
-
-    var names = Object.create(null);
-    dc.members.forEach(function (member) { names[member.name] = true; });
-    var seen = Object.create(null);
-    for (var i = 0; i < selectedNames.length; i++) {
-      var name = selectedNames[i];
-      if (!isDcMemberCliName(name)) return fail('所选成员名含未支持的 CLI 字符，未生成命令');
-      if (!names[name]) return fail('所选成员不属于当前数据中心，未生成命令');
-      if (seen[name]) continue;
-      seen[name] = true;
-      result.lines.push('modify gslb service-member'
-        + ' datacenter-name ' + dc.name
-        + ' member-name ' + name
-        + ' status ' + status);
-    }
     return result;
   }
 
@@ -713,8 +681,6 @@ var GslbCommands = (function () {
     buildRrsMemberPickerItems: buildRrsMemberPickerItems,
     buildRrsMemberModifyCommand: buildRrsMemberModifyCommand,
     buildRrsMemberCommands: buildRrsMemberCommands,
-    collectDcServiceMembers: collectDcServiceMembers,
-    buildDcServiceMemberCommands: buildDcServiceMemberCommands,
     buildRrsMemberCommandsForScope: buildRrsMemberCommandsForScope
   };
 })();
