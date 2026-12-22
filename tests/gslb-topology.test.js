@@ -303,7 +303,8 @@ module.exports = function (test, assert, assertEq) {
     assert(app.indexOf('function bindDragDrop') !== -1, '应支持整页拖放导入');
     assert(app.indexOf('function loadJsonFile') !== -1, '按钮与拖放应共用加载函数');
     assert(css.indexOf('.op-bar.drag-over') !== -1, '拖入文件时应高亮操作栏');
-    assert(sw.indexOf('webtools-v63') !== -1, 'PWA 缓存策略变更后应递增缓存版本');
+    var cacheVersion = sw.match(/CACHE_VERSION\s*=\s*'webtools-v(\d+)'/);
+    assert(cacheVersion && Number(cacheVersion[1]) >= 63, 'PWA 缓存策略变更后应保持至少 v63');
     assert(sw.indexOf('./shared/vendor/ag-grid/ag-grid-community.min.noStyle.js') !== -1, '应预缓存表格脚本');
     assert(sw.indexOf('./shared/vendor/ag-grid/ag-grid.css') !== -1, '应预缓存表格基础样式');
     assert(sw.indexOf('./shared/vendor/ag-grid/ag-theme-alpine.css') !== -1, '应预缓存表格主题');

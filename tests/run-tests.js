@@ -117,6 +117,11 @@ loadScript('tools/dns-zone-summary/js/process.js');
 console.log('\nDnsZoneSummaryProcess');
 require('./dns-zone-summary.test.js')(test, assert, assertEq);
 
+loadScript('tools/f5-gtm-export/js/fields.js');
+loadScript('tools/f5-gtm-export/js/process.js');
+console.log('\nF5GtmProcess');
+require('./f5-gtm-export.test.js')(test, assert, assertEq);
+
 console.log('\nSW / Registry');
 require('./sw-precache.test.js')(test, assert, assertEq, ROOT);
 

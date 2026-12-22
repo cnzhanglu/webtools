@@ -86,6 +86,14 @@ var BocToolRegistry = {
       status: 'ready',
     },
     {
+      id: 'f5-gtm-export',
+      name: 'F5 GTM 配置导出',
+      description: '导入 BIG-IP GTM tmsh 配置，解析 A/AAAA wideip、pool、server 和 virtual-server；支持 25 列字段选择、排序、过滤预览和 CSV 导出。',
+      tags: ['F5', 'GTM', 'GSLB', 'CSV'],
+      path: 'tools/f5-gtm-export/index.html',
+      status: 'ready',
+    },
+    {
       id: 'gslb-json-compare',
       name: 'GSLB 多文件对比',
       description: '上传多个 GSLB JSON，按“域名名称+域名类型+所属数据中心+成员名称+成员IP”横向对比状态，支持可选对比列、过滤预览与 Excel 导出。',

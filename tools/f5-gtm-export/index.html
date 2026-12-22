@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>F5 GTM 配置导出工具</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#2563a8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="工具箱">
+<link rel="icon" href="../../icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="../../icons/icon-192.png">
+<link rel="stylesheet" href="../../shared/css/common.css">
+<link rel="stylesheet" href="css/tool.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div>
+    <h1>F5 GTM 配置导出工具</h1>
+    <p>导入 BIG-IP GTM 配置文件（bigip_gtm.conf），本地解析 wideip / pool / server / virtual-server，按字段选择导出 CSV，所有处理在浏览器完成</p>
+  </div>
+  <a class="header-back" href="../../index.html">← 返回工具箱</a>
+</header>
+
+<main class="page-main f5-main">
+
+  <div class="section-title">操作（导入 / 方案 / 预览 / 导出）</div>
+  <div class="op-bar">
+    <input type="file" id="file-input" hidden accept=".conf,.txt,text/plain">
+    <div class="op-bar-row">
+      <button class="btn btn-primary" id="btn-load" type="button">📂 导入 BIG-IP 配置</button>
+      <label for="scheme-select">导出方案：</label>
+      <select id="scheme-select"></select>
+      <button class="btn btn-outline" id="btn-preview" type="button">🔍 预览</button>
+      <button class="btn btn-success" id="btn-export" type="button">💾 导出全量 CSV</button>
+      <button class="btn btn-outline" id="btn-help" type="button">📘 工具说明</button>
+    </div>
+  </div>
+
+  <div class="status-bar" id="status-text" role="status" aria-live="polite">状态：尚未加载 bigip_gtm.conf</div>
+
+  <details class="field-config">
+    <summary class="section-title">F5 GTM 配置字段选择及排序（wideip / pool / server / virtual-server）</summary>
+    <div class="field-config-body">
+      <div class="transfer-row">
+        <div id="transfer-wideip"></div>
+        <div id="transfer-pool"></div>
+        <div id="transfer-server"></div>
+        <div id="transfer-vs"></div>
+      </div>
+      <div class="reset-row">
+        <button class="btn btn-outline" id="btn-reset" type="button">↺ 恢复默认</button>
+      </div>
+    </div>
+  </details>
+
+  <div class="panel preview-panel">
+    <div class="panel-header">
+      <h2>F5 配置导出预览</h2>
+      <span class="stat-badge" id="preview-badge">—</span>
+    </div>
+    <div class="preview-toolbar">
+      <input type="search" id="filter-query" aria-label="过滤预览" class="filter-input" placeholder="搜索域名 / 地址池 / 成员 / 任意字段…" autocomplete="off">
+      <button class="btn btn-primary btn-sm" id="btn-filter-query" type="button">查询</button>
+      <button class="btn btn-outline btn-sm" id="btn-clear-filter" type="button">清除</button>
+    </div>
+    <div class="preview-scroll" id="preview-scroll">
+      <table id="preview-table">
+        <thead id="preview-head"></thead>
+        <tbody id="preview-body">
+          <tr><td><span class="empty-hint">导入 bigip_gtm.conf 后自动预览数据</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<!-- 帮助弹窗 -->
+<div class="modal-overlay" id="help-overlay" role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="modal-box">
+    <div class="modal-header" id="help-title">📘 使用说明</div>
+    <div class="modal-body">【F5 GTM 配置导出工具 使用说明】
+
+工具用途：
+解析 F5 BIG-IP GTM 的 tmsh 配置文件（bigip_gtm.conf），提取 wideip / pool / server / virtual-server 四层对象，形成与 GSLB 导出工具一致的 25 列明细表，导出 CSV。
+
+操作步骤：
+1. 从 F5 设备导出 GTM 配置（tmsh list gtm 或配置文件 bigip_gtm.conf）。
+2. 点击「导入 BIG-IP 配置」选择该文件，等待解析完成（状态栏显示行数与对象数）。
+3. 在四组字段穿梭框中选择需要导出的列、调整顺序（默认「全量导出」为 25 列）。
+4. 导入后自动预览，也可点击「预览」刷新；输入关键字点「查询」过滤。
+5. 点击「导出全量 CSV」生成带 UTF-8 BOM 的文件，可直接用 Excel 打开。
+
+取值口径：
+1. failure-rcode-response：无该行 -> disabled；仅 enabled -> enabled；同时有 failure-rcode <值> + enabled -> 取 <值>（如 nxdomain）。
+2. State/status 列：配置有 disabled 标记 -> disabled，无 -> enabled。
+3. 所有单元格统一去掉 /Common/ 前缀。
+4. Verify Member Availability / vs-monitor / pool-ratio：F5 配置无对应字段，留空。
+5. 行粒度：每个「成员 × 虚拟服务」一行；无池 wideip 保留一行、其余列留空。
+6. 数据中心、监控模板、算法名等均取 F5 配置原值，不做术语翻译。
+
+说明：搜索仅过滤预览；CSV 导出全部解析结果及当前选中的字段。所有处理在本地浏览器完成，配置不上传。</div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" id="btn-close-help" type="button">关闭</button>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">
+  工具箱 · 纯静态前端 · 数据不出浏览器<br>
+  <a href="https://github.com/cnzhanglu/webtools" target="_blank" rel="noopener noreferrer">离线文件下载 GitHub</a>
+</footer>
+
+<script src="../../shared/js/utils.js"></script>
+<script src="js/fields.js"></script>
+<script src="js/process.js"></script>
+<script src="js/transfer.js"></script>
+<script src="js/app.js"></script>
+<script src="../../shared/js/pwa.js"></script>
+</body>
+</html>

@@ -12,7 +12,7 @@
  *
  * 新增工具时请将对应静态资源追加到 PRECACHE_URLS，并递增 CACHE_VERSION。
  */
-var CACHE_VERSION = 'webtools-v63';
+var CACHE_VERSION = 'webtools-v64';
 var CACHE_NAME = CACHE_VERSION;
 
 var PRECACHE_URLS = [
@@ -57,6 +57,12 @@ var PRECACHE_URLS = [
   './tools/excel2json/js/emergency-cmd.js',
   './tools/excel2json/js/app.js',
   './shared/js/xlsx-read.js',
+  './tools/f5-gtm-export/',
+  './tools/f5-gtm-export/css/tool.css',
+  './tools/f5-gtm-export/js/fields.js',
+  './tools/f5-gtm-export/js/process.js',
+  './tools/f5-gtm-export/js/transfer.js',
+  './tools/f5-gtm-export/js/app.js',
   './tools/gslb-json-compare/',
   './tools/gslb-json-compare/css/tool.css',
   './tools/gslb-json-compare/js/fields.js',

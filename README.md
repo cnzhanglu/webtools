@@ -44,6 +44,7 @@
     ├── punycode-tool/
     ├── url-codec/
     ├── gslb-json-export/
+    ├── f5-gtm-export/
     ├── gslb-json-compare/
     ├── iptables-gen/
     ├── text-join/
@@ -63,6 +64,7 @@
 | Punycode 域名编解码 | `tools/punycode-tool/` | Unicode 域名与 `xn--` 互转 | [tools/punycode-tool/README.md](tools/punycode-tool/README.md) |
 | URL 编解码 | `tools/url-codec/` | 单行/批量 URL 编解码 + diff | [tools/url-codec/README.md](tools/url-codec/README.md) |
 | GSLB JSON 导出 | `tools/gslb-json-export/` | 字段选择、预览过滤、关系图、CSV/TXT 导出 | [tools/gslb-json-export/README.md](tools/gslb-json-export/README.md) |
+| F5 GTM 配置导出 | `tools/f5-gtm-export/` | BIG-IP GTM 配置解析、25 列字段选择、预览过滤和 CSV 导出 | [tools/f5-gtm-export/README.md](tools/f5-gtm-export/README.md) |
 | GSLB 多文件对比 | `tools/gslb-json-compare/` | 多文件状态横向对比与 Excel 导出 | [tools/gslb-json-compare/README.md](tools/gslb-json-compare/README.md) |
 | iptables 规则生成 | `tools/iptables-gen/` | 模板化规则生成、校验、导入导出 | [tools/iptables-gen/README.md](tools/iptables-gen/README.md) |
 | 字符拼接工具 | `tools/text-join/` | 占位符模版批量拼接文本 | [tools/text-join/README.md](tools/text-join/README.md) |
