@@ -31,12 +31,12 @@ var GslbCompareProcess = (function () {
   }
 
   function buildGpoolMap(jsonData) {
-    var gpMap = {};
+    var gpMap = Object.create(null);
     var pools = (jsonData && jsonData.gpool) || [];
     var i;
     for (i = 0; i < pools.length; i++) {
       var gp = pools[i];
-      if (gp && typeof gp === 'object' && gp.name) gpMap[gp.name] = gp;
+      if (gp && typeof gp === 'object' && trimString(gp.name)) gpMap[trimString(gp.name)] = gp;
     }
     return gpMap;
   }
@@ -66,6 +66,7 @@ var GslbCompareProcess = (function () {
     gm = gm || {};
     for (s = 0; s < statusKeys.length; s++) {
       var statusKey = statusKeys[s];
+      if (statusKey === 'pool.enable') continue; // filled from the global pool object
       if (row.statuses[statusKey] !== undefined && row.statuses[statusKey] !== '') continue;
       if (statusKey === 'member.pool_enable') {
         row.statuses[statusKey] = gm.enable !== undefined && gm.enable !== null ? gm.enable : '';
@@ -91,6 +92,7 @@ var GslbCompareProcess = (function () {
     var addList = getAddList(jsonData);
     var gpMap = buildGpoolMap(jsonData);
     var dcIndex = buildDcMemberIndex(jsonData);
+    var includePool = statusKeys.indexOf('pool.enable') !== -1;
     var r, p, m, s;
 
     for (r = 0; r < addList.length; r++) {
@@ -115,7 +117,11 @@ var GslbCompareProcess = (function () {
           var dcName = gm ? trimString(gm.dc_name) : '';
           var gmemberName = gm ? trimString(gm.gmember_name) : '';
           var ip = gm ? trimString(gm.ip) : '';
-          var key = [domainName, domainType, dcName, gmemberName, ip].join('\0');
+          var keyParts = [domainName, domainType];
+          // A member may belong to several pools under the same domain. Keep
+          // these paths separate when comparing pool status, even for the same IP.
+          if (includePool) keyParts.push(gpName);
+          var key = keyParts.concat([dcName, gmemberName, ip]).join('\0');
           var row = rowMap[key];
           if (!row) {
             row = {
@@ -128,6 +134,13 @@ var GslbCompareProcess = (function () {
               'member.port': gm ? trimString(gm.port) : '',
               statuses: {}
             };
+            if (includePool) {
+              row['pool.gpool_name'] = gpName;
+              var enable = gpObj && gpObj.enable;
+              if (isScalar(enable) && enable !== null && trimString(enable) !== '') {
+                row.statuses['pool.enable'] = enable;
+              }
+            }
             rowMap[key] = row;
           }
           if (!row['member.port'] && gm) {
@@ -141,26 +154,6 @@ var GslbCompareProcess = (function () {
       }
     }
 
-    return rowMap;
-  }
-
-  // Compare global pool objects independently of domain references and members.
-  function extractPoolRows(jsonData) {
-    var rowMap = Object.create(null);
-    var pools = jsonData && Array.isArray(jsonData.gpool) ? jsonData.gpool : [];
-    for (var i = 0; i < pools.length; i++) {
-      var pool = pools[i];
-      if (!pool || typeof pool !== 'object') continue;
-      var name = trimString(pool.name);
-      if (!name) continue;
-      var enable = pool.enable;
-      var row = { key: name, 'pool.name': name, statuses: {} };
-      // Missing/empty values are unknown, not disabled.
-      if (isScalar(enable) && enable !== null && trimString(enable) !== '') {
-        row.statuses['pool.enable'] = enable;
-      }
-      rowMap[name] = row;
-    }
     return rowMap;
   }
 
@@ -212,14 +205,14 @@ var GslbCompareProcess = (function () {
     return '一致';
   }
 
-  function buildComparison(files, selectedStatusKeys, keyColumns) {
-    keyColumns = keyColumns || GslbCompareFields.KEY_COLUMNS;
+  function buildComparison(files, selectedStatusKeys) {
     var safeKeys = selectedStatusKeys && selectedStatusKeys.length
       ? selectedStatusKeys.slice()
       : ['member.status'];
 
+    var keyColumns = GslbCompareFields.getKeyColumns(safeKeys);
     buildUniqueDisplayNames(files);
-    var allKeys = Object.create(null);
+    var allKeys = {};
     var i, k, s;
     for (i = 0; i < files.length; i++) {
       var map = files[i].rowMap || {};
@@ -288,7 +281,6 @@ var GslbCompareProcess = (function () {
 
   return {
     extractRows: extractRows,
-    extractPoolRows: extractPoolRows,
     buildComparison: buildComparison,
     normalizeDisplayName: normalizeDisplayName
   };

@@ -18,18 +18,20 @@ var GslbCompareFields = (function () {
     { key: 'member.gpool_status_hm_templates', title: '地址池层健康检测状态', checked: false },
     { key: 'member.status_hm_templates', title: '服务成员层健康检测状态', checked: false },
     { key: 'member.link_status', title: '链路状态', checked: false },
+    { key: 'pool.enable', title: '全局地址池是否启用', checked: false },
     { key: 'member.pool_enable', title: '地址池成员是否启用', checked: false },
     { key: 'member.enable', title: '服务成员是否启用', checked: false },
     { key: 'member.dc_pass', title: '服务成员健康检查有效性', checked: false }
   ];
 
-  var POOL_KEY_COLUMNS = [
-    { key: 'pool.name', title: '全局地址池名称' }
-  ];
-
-  var POOL_STATUS_COLUMNS = [
-    { key: 'pool.enable', title: '全局地址池是否启用', checked: true }
-  ];
+  // The original unique key is unchanged unless global pool status is selected.
+  function getKeyColumns(statusKeys) {
+    var columns = KEY_COLUMNS.slice();
+    if (statusKeys && statusKeys.indexOf('pool.enable') !== -1) {
+      columns.splice(2, 0, { key: 'pool.gpool_name', title: '全局地址池名称' });
+    }
+    return columns;
+  }
 
   function keyLabel(key) {
     var i;
@@ -39,17 +41,13 @@ var GslbCompareFields = (function () {
     for (i = 0; i < STATUS_COLUMNS.length; i++) {
       if (STATUS_COLUMNS[i].key === key) return STATUS_COLUMNS[i].title;
     }
-    for (i = 0; i < POOL_STATUS_COLUMNS.length; i++) {
-      if (POOL_STATUS_COLUMNS[i].key === key) return POOL_STATUS_COLUMNS[i].title;
-    }
     return key;
   }
 
   return {
     KEY_COLUMNS: KEY_COLUMNS,
     STATUS_COLUMNS: STATUS_COLUMNS,
-    POOL_KEY_COLUMNS: POOL_KEY_COLUMNS,
-    POOL_STATUS_COLUMNS: POOL_STATUS_COLUMNS,
+    getKeyColumns: getKeyColumns,
     keyLabel: keyLabel
   };
 })();
