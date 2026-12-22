@@ -8,8 +8,8 @@
 var F5Fields = (function () {
   'use strict';
 
-  var PREF_KEY = 'webtools_f5_gtm_export_pref_v2';
-  var PREF_SCHEMA_VERSION = 2;
+  var PREF_KEY = 'f5_gtm_export_pref_v1';
+  var PREF_SCHEMA_VERSION = 1;
 
   // 表头严格按用户给定顺序（含 vs-ip：port 的全角冒号）
   var FIELD_MAP = {
@@ -70,8 +70,8 @@ var F5Fields = (function () {
     version: PREF_SCHEMA_VERSION,
     last_scheme: '全量导出',
     orders: {
-      '全量导出': null,
-      '核心字段': null
+      '全量导出': { wideip: [], pool: [], server: [], vs: [] },
+      '核心字段': { wideip: [], pool: [], server: [], vs: [] }
     }
   };
 
@@ -92,21 +92,7 @@ var F5Fields = (function () {
         savePref(data);
         return data;
       }
-      if (!data.orders || typeof data.orders !== 'object') data.orders = {};
-      if (!Object.prototype.hasOwnProperty.call(BASE_SCHEMES, data.last_scheme)) data.last_scheme = '全量导出';
-      getSchemeNames().forEach(function (name) {
-        var saved = data.orders[name];
-        // null 表示未自定义；四组空数组表示用户主动清空全部字段。
-        if (!saved || typeof saved !== 'object') { data.orders[name] = null; return; }
-        var clean = {};
-        GROUPS.forEach(function (g) {
-          var list = Array.isArray(saved[g]) ? saved[g] : BASE_SCHEMES[name][g];
-          clean[g] = list.filter(function (key, index) {
-            return GROUP_ALL[g].indexOf(key) >= 0 && list.indexOf(key) === index;
-          });
-        });
-        data.orders[name] = clean;
-      });
+      if (!data.orders) data.orders = JSON.parse(JSON.stringify(DEFAULT_PREF.orders));
       return data;
     } catch (e) {
       return JSON.parse(JSON.stringify(DEFAULT_PREF));
@@ -128,7 +114,7 @@ var F5Fields = (function () {
   function mergeFieldPool(groupKey, fromJson) {
     var known = getKnownFields(groupKey);
     if (!fromJson || !fromJson.length) return known;
-    var out = [], seen = Object.create(null);
+    var out = [], seen = {};
     fromJson.concat(known).forEach(function (k) {
       if (!seen[k]) { out.push(k); seen[k] = true; }
     });

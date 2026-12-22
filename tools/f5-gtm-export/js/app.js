@@ -1,16 +1,16 @@
 /**
  * F5 GTM 配置导出 — UI 交互层
  *
- * 数据流：导入 bigip_gtm.conf -> F5GtmProcess 解析 -> 穿梭框选列 -> 虚拟滚动预览
+ * 数据流：导入 bigip_gtm.conf -> F5Parser 解析 -> 穿梭框选列 -> 虚拟滚动预览
  *        -> 过滤 -> 导出 CSV（UTF-8 BOM）
- * 依赖：F5GtmProcess、F5Fields、F5Transfer、共享 BocUtils。
  */
 var F5App = (function () {
   'use strict';
 
   var rowsData = null;       // 全部行（对象数组）
   var stats = null;
-  var importSequence = 0;
+  var sourceName = '';
+  var unrefData = null;      // 未引用对象 { pools, servers, vs }
   var pref = null;
   var availableFields = { wideip: [], pool: [], server: [], vs: [] };
   var previewColumns = [];
@@ -45,7 +45,7 @@ var F5App = (function () {
       groups[g] = new F5Transfer.TransferGroup(
         document.getElementById('transfer-' + g),
         titles[g],
-        function () { onGroupChange(); }
+        function (vals) { onGroupChange(g, vals); }
       );
     });
 
@@ -55,6 +55,9 @@ var F5App = (function () {
     });
     document.getElementById('btn-preview').addEventListener('click', preview);
     document.getElementById('btn-export').addEventListener('click', exportCsv);
+    document.getElementById('btn-unref-pool').addEventListener('click', function () { exportUnrefCsv('pools'); });
+    document.getElementById('btn-unref-server').addEventListener('click', function () { exportUnrefCsv('servers'); });
+    document.getElementById('btn-unref-vs').addEventListener('click', function () { exportUnrefCsv('vs'); });
     document.getElementById('btn-help').addEventListener('click', showHelp);
     document.getElementById('btn-reset').addEventListener('click', resetAllGroups);
     document.getElementById('btn-close-help').addEventListener('click', hideHelp);
@@ -65,7 +68,6 @@ var F5App = (function () {
       pref.last_scheme = schemeSelect.value;
       F5Fields.savePref(pref);
       refreshFieldLists();
-      if (rowsData) refreshCurrentPreview();
     });
     document.getElementById('btn-filter-query').addEventListener('click', onFilterQuery);
     document.getElementById('filter-query').addEventListener('keydown', function (e) {
@@ -73,7 +75,12 @@ var F5App = (function () {
     });
     document.getElementById('btn-clear-filter').addEventListener('click', clearFilter);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') hideHelp();
+      if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+        var table = document.getElementById('preview-table');
+        if (document.activeElement && table.contains(document.activeElement)) {
+          e.preventDefault();
+        }
+      }
     });
 
     refreshFieldLists();
@@ -88,57 +95,41 @@ var F5App = (function () {
   function onFileSelected(e) {
     var file = e.target.files && e.target.files[0];
     if (!file) return;
-    var ticket = ++importSequence;
-    // 新导入时先清除旧数据，防止解析失败后误导出上一份配置。
-    rowsData = null;
-    previewColumns = [];
-    previewRows = [];
-    displayRows = [];
-    filterState.query = '';
-    document.getElementById('filter-query').value = '';
-    document.getElementById('preview-head').innerHTML = '';
-    document.getElementById('preview-body').innerHTML = '<tr><td><span class="empty-hint">正在读取配置…</span></td></tr>';
-    document.getElementById('preview-badge').textContent = '—';
-    setStatus('状态：正在读取 ' + file.name);
     var reader = new FileReader();
     reader.onload = function (ev) {
-      if (ticket !== importSequence) return;
       try {
-        var result = F5GtmProcess.parse(ev.target.result);
+        var result = F5Parser.parse(ev.target.result);
         rowsData = result.rows;
         stats = result.stats;
-
+        unrefData = result.unreferenced || null;
+        sourceName = file.name;
         previewRows = [];
         displayRows = [];
         measuredRowHeight = 0;
         F5Fields.GROUPS.forEach(function (g) {
-          availableFields[g] = F5GtmProcess.COLUMNS.filter(function (c) { return c.indexOf(g + '.') === 0; });
+          availableFields[g] = F5Parser.COLUMNS.filter(function (c) { return c.indexOf(g + '.') === 0; });
         });
         setStatus('状态：已解析 ' + file.name + ' — ' + stats.row + ' 行 / ' +
           stats.wideipsA + ' A + ' + stats.wideipsAAAA + ' AAAA 域名 / ' + stats.pools + ' 个 pool' +
-          '（无有效池 wideip ' + stats.noPool + '，未解析 pool 引用 ' + stats.unresolved + '，未关联 server ' + stats.noServer + '）');
+          '（无池 wideip ' + stats.noPool + '，未关联 server ' + stats.noServer + '）');
         refreshFieldLists();
-        preview();
       } catch (err) {
         alert('解析配置失败：' + err.message);
         rowsData = null;
+        unrefData = null;
         setStatus('状态：解析失败');
-        document.getElementById('preview-body').textContent = '解析失败，请重新导入 GTM 配置。';
       }
     };
-    reader.onerror = function () {
-      if (ticket !== importSequence) return;
-      setStatus('状态：读取失败');
-      document.getElementById('preview-body').textContent = '读取失败，请重新导入配置。';
-    };
+    reader.onerror = function () { alert('读取文件失败'); };
     reader.readAsText(file, 'UTF-8');
     e.target.value = '';
   }
 
   function currentSchemeOrders() {
     var scheme = document.getElementById('scheme-select').value;
-    var saved = pref.orders && pref.orders[scheme];
-    if (!saved) {
+    var saved = (pref.orders && pref.orders[scheme]) || {};
+    var hasAny = F5Fields.GROUPS.some(function (g) { return (saved[g] || []).length; });
+    if (!hasAny) {
       var base = F5Fields.BASE_SCHEMES[scheme];
       var out = {};
       F5Fields.GROUPS.forEach(function (g) { out[g] = (base[g] || []).slice(); });
@@ -158,12 +149,12 @@ var F5App = (function () {
     });
   }
 
-  function onGroupChange() {
+  function onGroupChange(groupKey, rightKeys) {
     var scheme = document.getElementById('scheme-select').value;
     if (!pref.orders) pref.orders = {};
-    pref.orders[scheme] = getOrdersFromGroups();
+    if (!pref.orders[scheme]) pref.orders[scheme] = {};
+    pref.orders[scheme][groupKey] = rightKeys.slice();
     F5Fields.savePref(pref);
-    if (rowsData) refreshCurrentPreview();
   }
 
   function resetAllGroups() {
@@ -173,7 +164,6 @@ var F5App = (function () {
     F5Fields.GROUPS.forEach(function (g) { pref.orders[name][g] = base[g].slice(); });
     F5Fields.savePref(pref);
     refreshFieldLists();
-    if (rowsData) refreshCurrentPreview();
   }
 
   function getOrdersFromGroups() {
@@ -197,6 +187,18 @@ var F5App = (function () {
     filterState.query = '';
     document.getElementById('filter-query').value = '';
     applyFilterAndRender();
+  }
+
+  function filterRows(rows, query, columns) {
+    if (!query) return rows;
+    var q = query.toLowerCase();
+    return rows.filter(function (row) {
+      for (var c = 0; c < columns.length; c++) {
+        var val = row[columns[c]];
+        if (val !== null && val !== undefined && String(val).toLowerCase().indexOf(q) !== -1) return true;
+      }
+      return false;
+    });
   }
 
   function updateBadge(shown, total) {
@@ -313,29 +315,32 @@ var F5App = (function () {
   }
 
   function applyFilterAndRender() {
-    if (!rowsData) return;
     if (!previewColumns.length || !previewRows.length) {
       displayRows = [];
       renderPreviewTable();
       return;
     }
-    displayRows = F5GtmProcess.filterRows(previewRows, filterState.query, previewColumns);
+    displayRows = filterRows(previewRows, filterState.query, previewColumns);
     var scrollEl = document.getElementById('preview-scroll');
     if (scrollEl) scrollEl.scrollTop = 0;
     renderPreviewTable();
   }
 
-  function refreshCurrentPreview() {
-    previewColumns = buildColumns(getOrdersFromGroups());
-    previewRows = rowsData || [];
+  function preview() {
+    if (!rowsData) { alert('请先导入 bigip_gtm.conf 并等待解析完成。'); return; }
+    var orders = getOrdersFromGroups();
+    var cols = buildColumns(orders);
+    if (!cols.length) { alert('未选择任何字段，无法预览。'); return; }
+    previewColumns = cols;
+    previewRows = rowsData;
     measuredRowHeight = 0;
     filterState.query = document.getElementById('filter-query').value.trim();
     applyFilterAndRender();
   }
 
-  function preview() {
-    if (!rowsData) { alert('请先导入 bigip_gtm.conf 并等待解析完成。'); return; }
-    refreshCurrentPreview();
+  function escapeCsvCell(val) {
+    var s = val === null || val === undefined ? '' : String(val);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
 
   function exportCsv() {
@@ -344,24 +349,48 @@ var F5App = (function () {
     var cols = buildColumns(orders);
     if (!cols.length) { alert('未选择任何字段，无法导出。'); return; }
 
-    var content = F5GtmProcess.toCsv(rowsData, cols, cols.map(F5Fields.keyToCn));
+    var header = cols.map(function (c) { return escapeCsvCell(F5Fields.keyToCn(c)); }).join(',');
+    var lines = [header];
+    rowsData.forEach(function (row) {
+      lines.push(cols.map(function (c) { return escapeCsvCell(row[c]); }).join(','));
+    });
+    var content = '\uFEFF' + lines.join('\r\n');
     var filename = 'f5_gtm_export_' + new Date().toISOString().slice(0, 10) + '.csv';
     BocUtils.downloadBlob(content, filename, 'text/csv;charset=utf-8');
     alert('已导出 CSV：' + filename + '（' + rowsData.length + ' 行 × ' + cols.length + ' 列）');
   }
 
-  function showHelp() {
-    document.getElementById('help-overlay').classList.add('visible');
-    document.getElementById('btn-close-help').focus();
+  // 未引用对象导出：三类各自固定列，取 F5 原值（解析阶段已去 /Common/）
+  var UNREF_COLS = {
+    pools: ['type', 'pool-name', 'ttl', 'load-balancing-mode', 'alternate-mode',
+            'fallback-mode', 'member-count', 'members', 'pool-State'],
+    servers: ['server-name', 'datacenter', 'monitor', 'product', 'vs-count', 'server-State'],
+    vs: ['server-name', 'datacenter', 'vs-name', 'vs-ip：port', 'vs-monitor', 'vs-status']
+  };
+  var UNREF_LABEL = { pools: '未引用地址池', servers: '未引用 server', vs: '未引用 VS' };
+
+  function exportUnrefCsv(kind) {
+    if (!unrefData) { alert('请先导入 bigip_gtm.conf 并等待解析完成。'); return; }
+    var data = unrefData[kind] || [];
+    var cols = UNREF_COLS[kind];
+    var header = cols.map(function (c) { return escapeCsvCell(c); }).join(',');
+    var lines = [header];
+    data.forEach(function (row) {
+      lines.push(cols.map(function (c) { return escapeCsvCell(row[c]); }).join(','));
+    });
+    var content = '\uFEFF' + lines.join('\r\n');
+    var filename = 'f5_unref_' + kind + '_' + new Date().toISOString().slice(0, 10) + '.csv';
+    BocUtils.downloadBlob(content, filename, 'text/csv;charset=utf-8');
+    alert('已导出' + UNREF_LABEL[kind] + '：' + filename + '（' + data.length + ' 条）');
   }
-  function hideHelp() {
-    var overlay = document.getElementById('help-overlay');
-    if (!overlay.classList.contains('visible')) return;
-    overlay.classList.remove('visible');
-    document.getElementById('btn-help').focus();
-  }
+
+  function showHelp() { document.getElementById('help-overlay').classList.add('visible'); }
+  function hideHelp() { document.getElementById('help-overlay').classList.remove('visible'); }
 
   document.addEventListener('DOMContentLoaded', init);
 
-  return { init: init, preview: preview, exportCsv: exportCsv, parse: function (t) { return F5GtmProcess.parse(t); } };
+  return {
+    init: init, preview: preview, exportCsv: exportCsv, exportUnrefCsv: exportUnrefCsv,
+    parse: function (t) { return F5Parser.parse(t); }
+  };
 })();

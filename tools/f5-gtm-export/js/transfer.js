@@ -31,14 +31,9 @@ var F5Transfer = (function () {
 
     var leftWrap = document.createElement('div');
     leftWrap.className = 'transfer-list-wrap';
-    var leftLabel = document.createElement('span');
-    leftLabel.className = 'transfer-list-label';
-    leftLabel.textContent = '可选字段';
-    leftWrap.appendChild(leftLabel);
     this.leftList = document.createElement('select');
     this.leftList.className = 'transfer-list';
     this.leftList.multiple = true;
-    this.leftList.setAttribute('aria-label', this.title + ' 可选字段');
     this.leftList.size = 12;
     leftWrap.appendChild(this.leftList);
     body.appendChild(leftWrap);
@@ -55,14 +50,9 @@ var F5Transfer = (function () {
     rightCol.className = 'transfer-right-col';
     var rightWrap = document.createElement('div');
     rightWrap.className = 'transfer-list-wrap';
-    var rightLabel = document.createElement('span');
-    rightLabel.className = 'transfer-list-label';
-    rightLabel.textContent = '已选字段（导出顺序）';
-    rightWrap.appendChild(rightLabel);
     this.rightList = document.createElement('select');
     this.rightList.className = 'transfer-list';
     this.rightList.multiple = true;
-    this.rightList.setAttribute('aria-label', this.title + ' 已选字段');
     this.rightList.size = 12;
     rightWrap.appendChild(this.rightList);
     rightCol.appendChild(rightWrap);
@@ -167,14 +157,14 @@ var F5Transfer = (function () {
     indices.sort(function (a, b) { return a - b; });
     for (i = 0; i < indices.length; i++) {
       idx = indices[i];
-      if (idx > 0 && sel.indexOf(this.rightKeys[idx - 1]) === -1) {
+      if (idx > 0) {
         var tmp = this.rightKeys[idx - 1];
         this.rightKeys[idx - 1] = this.rightKeys[idx];
         this.rightKeys[idx] = tmp;
       }
     }
     this._refresh();
-    for (i = 0; i < this.rightList.options.length; i++) this.rightList.options[i].selected = sel.indexOf(this.rightList.options[i].value) >= 0;
+    for (i = 0; i < indices.length; i++) this.rightList.options[Math.max(0, indices[i] - 1)].selected = true;
     this._notify();
   };
 
@@ -189,14 +179,14 @@ var F5Transfer = (function () {
     indices.sort(function (a, b) { return b - a; });
     for (i = 0; i < indices.length; i++) {
       idx = indices[i];
-      if (idx < this.rightKeys.length - 1 && sel.indexOf(this.rightKeys[idx + 1]) === -1) {
+      if (idx < this.rightKeys.length - 1) {
         var tmp = this.rightKeys[idx + 1];
         this.rightKeys[idx + 1] = this.rightKeys[idx];
         this.rightKeys[idx] = tmp;
       }
     }
     this._refresh();
-    for (i = 0; i < this.rightList.options.length; i++) this.rightList.options[i].selected = sel.indexOf(this.rightList.options[i].value) >= 0;
+    for (i = 0; i < indices.length; i++) this.rightList.options[Math.min(this.rightKeys.length - 1, indices[i] + 1)].selected = true;
     this._notify();
   };
 

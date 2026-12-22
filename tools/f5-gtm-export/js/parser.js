@@ -4,14 +4,19 @@
  * 输入：bigip_gtm.conf 文本
  * 输出：25 列行数据（内部键对象数组），供穿梭框选列 / 预览 / CSV 导出
  *
- * 源自用户提供的 F5 GTM 导出解析器，保留原版 25 列字段口径：
+ * 移植自 f5_gtm_25col.py，口径与 Python 版完全一致：
  *   - failure-rcode-response 三条规则
  *   - State/status 列：有 disabled flag -> disabled，无 -> enabled
- *   - Verify Member Availability / vs-monitor / pool-ratio -> 留空（F5 无对应字段）
+ *   - 空值默认（配置有值取原值，仅空时填默认）:
+ *       域名层（wideip.pool-ratio -> 1）：所有域名行都填；
+ *       地址池/member 层（见 POOL_DEFAULTS）：仅当该域名真正引用了地址池时才填，
+ *       没有引用地址池的“新建域名”只给域名层默认值，其余留空。
+ *       未引用地址池导出同样补地址池层默认值。
+ *   - vs-monitor -> 取 VS 块内 monitor 原值（有则填、无则留空）
  *   - 所有单元格统一去掉 /Common/ 前缀
  *   - 行粒度：成员 × 虚拟服务
  */
-var F5GtmProcess = (function () {
+var F5Parser = (function () {
   'use strict';
 
   /** 25 列内部键顺序（与表头一一对应） */
@@ -25,6 +30,18 @@ var F5GtmProcess = (function () {
     'vs.name', 'vs.ip-port', 'vs.monitor', 'vs.status'
   ];
 
+  /** 默认值分层：域名层（任何域名行都填） vs 地址池层（仅引用了地址池的行才填） */
+  var WIDEIP_DEFAULTS = {
+    'wideip.pool-ratio': '1'
+  };
+  var POOL_DEFAULTS = {
+    'pool.load-balancing-mode': 'round-robin',
+    'pool.alternate-mode': 'round-robin',
+    'pool.fallback-mode': 'return_to_dns',
+    'pool.verify-member-availability': 'enable',
+    'pool.member-ratio': '1'
+  };
+
   // -------------------------------------------------------------------------
   // 1. tmsh 解析
   // -------------------------------------------------------------------------
@@ -36,7 +53,7 @@ var F5GtmProcess = (function () {
       if (line.slice(-3) === '{ }' || line.slice(-2) === '{}') {
         var head = line.slice(-3) === '{ }' ? line.slice(0, -3).trim() : line.slice(0, -2).trim();
         var parts = head.split(/\s+/);
-        if (parts[0]) body[parts[0]] = Object.create(null);
+        if (parts[0]) body[parts[0]] = {};
         i++;
         continue;
       }
@@ -44,7 +61,7 @@ var F5GtmProcess = (function () {
         var head2 = line.slice(0, -1).trim();
         var parts2 = head2.split(/\s+/);
         if (parts2[0]) {
-          var child = Object.create(null);
+          var child = {};
           i = parseBody(lines, i + 1, child);
           body[parts2[0]] = child;
           continue;
@@ -68,13 +85,13 @@ var F5GtmProcess = (function () {
       var s = raw.trim();
       if (s && s.charAt(0) !== '#') lines.push(s);
     });
-    var data = Object.create(null);
+    var data = {};
     var i = 0;
     while (i < lines.length) {
       var line = lines[i];
       if (line.slice(-1) === '{' && line.slice(-3) !== '{ }') {
         var header = line.slice(0, -1).trim();
-        var body = Object.create(null);
+        var body = {};
         i = parseBody(lines, i + 1, body);
         data[header] = body;
       } else {
@@ -148,7 +165,7 @@ var F5GtmProcess = (function () {
   /** 把 VS 名/成员尾段还原成 IP，用于按设备地址关联 server */
   function vsRefToIp(vsRef, typ) {
     var tail = String(vsRef).replace(/\/Common\//g, '');
-    if (typ === 'a' && /[._]/.test(tail)) {
+    if (typ === 'a' && tail.indexOf('.') >= 0) {
       var candidate = tail.replace(/_/g, '.');
       var seg = candidate.split('.');
       if (seg.length === 4 && seg.every(function (s) { return /^\d+$/.test(s); })) return candidate;
@@ -170,27 +187,30 @@ var F5GtmProcess = (function () {
   function failureRcodeResponse(item) {
     var frr = item['failure-rcode-response'];
     var rcode = item['failure-rcode'];
-    if (frr === undefined) return 'disabled';   // 规则1
+    if (frr === undefined && rcode === undefined) return 'disabled';   // 规则1
     if (frr === 'enabled') {
       if (rcode) return rcode;                                          // 规则3
       return 'enabled';                                                // 规则2
     }
-    return frr;
+    if (frr !== undefined) return frr;
+    return rcode;
   }
 
   // -------------------------------------------------------------------------
   // 3. 构建对象
   // -------------------------------------------------------------------------
   function buildObjects(data) {
-    var serverDict = Object.create(null);        // 按设备地址
-    var serverByName = Object.create(null);      // 按 server 完整名（去 /Common/、小写）
-    var poolDict = { a: Object.create(null), aaaa: Object.create(null) };
-    var wideipDict = { a: Object.create(null), aaaa: Object.create(null) };
+    var serverDict = {};        // 按设备地址
+    var serverByName = {};      // 按 server 完整名（去 /Common/、小写）
+    var poolDict = { a: {}, aaaa: {} };
+    var wideipDict = { a: {}, aaaa: {} };
+    // 未引用对象统计：对象全集 + 被引用标记（引用同一对象引用，Has 判断可靠）
+    var allServers = [];
+    var refPools = {};
+    var refServers = new Set();
+    var refVS = new Set();
 
-    // 先收集 server，再处理 pool 和 wideip；tmsh 配置中的对象顺序不影响引用关联。
-    Object.keys(data).sort(function (a, b) {
-      return Number(/^gtm\s+server\s/.test(b)) - Number(/^gtm\s+server\s/.test(a));
-    }).forEach(function (key) {
+    Object.keys(data).forEach(function (key) {
       var item = data[key];
       var parts = key.split(/\s+/);
       if (parts.length < 3 || parts[0] !== 'gtm') return;
@@ -212,7 +232,7 @@ var F5GtmProcess = (function () {
           });
         }
 
-        var vsMap = Object.create(null);
+        var vsMap = {};
         var vs = item['virtual-servers'];
         if (vs && typeof vs === 'object') {
           Object.keys(vs).forEach(function (vsname) {
@@ -220,7 +240,7 @@ var F5GtmProcess = (function () {
             vsMap[vsname] = {
               'vs.name': vsname,
               'vs.ip-port': vi.destination || '',
-              'vs.monitor': '',
+              'vs.monitor': vi.monitor || '',   // VS 块有 monitor 则填原值，无则留空
               'vs.status': stateOf(vi)
             };
           });
@@ -231,12 +251,14 @@ var F5GtmProcess = (function () {
           'server.datacenter': item.datacenter || '',
           'server.name': serverFull,
           'server.monitor': item.monitor || '',
+          'server.product': item.product || '',
           'server.state': stateOf(item),
           vs: vsMap
         };
+        allServers.push(rec);   // server 全集（用于未引用导出）
         if (deviceAddr) {
           serverDict[deviceAddr] = rec;
-          var norm = deviceAddr.indexOf(':') >= 0 ? normalizeIPv6(deviceAddr) : deviceAddr;
+          var norm = normalizeIPv6(deviceAddr);
           if (norm !== deviceAddr && !serverDict[norm]) serverDict[norm] = rec;
         }
         var nameKey = serverFull.replace(/\/Common\//g, '').toLowerCase();
@@ -266,7 +288,10 @@ var F5GtmProcess = (function () {
               srvIp = vsRefToIp(vsRef, typ);
               srv = serverDict[srvIp] || {};
             }
+            // 注意：此处不标记 refServers —— 未引用 pool 的 member 也在这里，
+            // 应以「最终进入明细行」为准，在 buildRows 里标记。
             mb.push({
+              'member-name': mname,
               'pool.member-ratio': mi.ratio || '',
               'pool.member-status': stateOf(mi),
               server: srv,
@@ -297,6 +322,7 @@ var F5GtmProcess = (function () {
         var wideip = parts[3];
         var pblocks = item.pools;
         var pools = (pblocks && typeof pblocks === 'object') ? Object.keys(pblocks) : [];
+        pools.forEach(function (p) { refPools[typ2 + '|' + p] = true; });   // 被 wideip 引用
         wideipDict[typ2][wideip] = {
           'wideip.name': wideip,
           'wideip.type': typ2,
@@ -309,7 +335,11 @@ var F5GtmProcess = (function () {
       }
     });
 
-    return { poolDict: poolDict, wideipDict: wideipDict };
+    return {
+      poolDict: poolDict, wideipDict: wideipDict,
+      allServers: allServers, refPools: refPools,
+      refServers: refServers, refVS: refVS
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -343,6 +373,7 @@ var F5GtmProcess = (function () {
           stats.noPool++;
           var emptyRow = {};
           COLUMNS.forEach(function (c) { emptyRow[c] = head[c] !== undefined ? head[c] : ''; });
+          emptyRow.__hasPool = false;   // 未引用任何地址池的“新建域名”
           rows.push(emptyRow);
           return;
         }
@@ -377,6 +408,9 @@ var F5GtmProcess = (function () {
               vsList = [{ 'vs.name': '', 'vs.ip-port': '', 'vs.monitor': '', 'vs.status': 'enabled' }];
             }
             vsList.forEach(function (vs) {
+              // 只有真正进入明细行的 server / VS 才算被引用（未引用 pool 的 member 不进入 buildRows）
+              if (srv && Object.keys(srv).length) obj.refServers.add(srv);
+              obj.refVS.add(vs);
               var row = {};
               COLUMNS.forEach(function (c) { row[c] = head[c] !== undefined ? head[c] : ''; });
               row['pool.name'] = p['pool.name'];
@@ -401,8 +435,9 @@ var F5GtmProcess = (function () {
               }
               row['vs.name'] = vs['vs.name'];
               row['vs.ip-port'] = vs['vs.ip-port'];
-              row['vs.monitor'] = '';
+              row['vs.monitor'] = vs['vs.monitor'] || '';
               row['vs.status'] = vs['vs.status'];
+              row.__hasPool = true;   // 真正引用了地址池的行
               rows.push(row);
               stats.row++;
             });
@@ -411,6 +446,61 @@ var F5GtmProcess = (function () {
       });
     });
     return { rows: rows, stats: stats };
+  }
+
+  /**
+   * 计算未被引用的对象（与明细表口径一致）：
+   *   pool   = 存在但未被任何 wideip 的 pools 列出
+   *   server = 存在但未被任何 member 关联
+   *   VS     = 存在但未被任何 member 展开（精确匹配或兜底全展开）
+   */
+  function computeUnreferenced(obj) {
+    var pools = [];
+    Object.keys(obj.poolDict).forEach(function (t) {
+      Object.keys(obj.poolDict[t]).forEach(function (name) {
+        if (obj.refPools[t + '|' + name]) return;
+        var p = obj.poolDict[t][name];
+        pools.push({
+          'type': p['pool.type'],
+          'pool-name': p['pool.name'],
+          'ttl': p['pool.ttl'],
+          'load-balancing-mode': p['pool.load-balancing-mode'],
+          'alternate-mode': p['pool.alternate-mode'],
+          'fallback-mode': p['pool.fallback-mode'],
+          'member-count': p.members.length,
+          'members': p.members.map(function (m) { return m['member-name'] || ''; }).join('; '),
+          'pool-State': p['pool.state']
+        });
+      });
+    });
+    var servers = [];
+    obj.allServers.forEach(function (s) {
+      if (obj.refServers.has(s)) return;
+      servers.push({
+        'server-name': s['server.name'],
+        'datacenter': s['server.datacenter'],
+        'monitor': s['server.monitor'],
+        'product': s['server.product'],
+        'vs-count': Object.keys(s.vs || {}).length,
+        'server-State': s['server.state']
+      });
+    });
+    var vs = [];
+    obj.allServers.forEach(function (s) {
+      Object.keys(s.vs || {}).forEach(function (vn) {
+        var v = s.vs[vn];
+        if (obj.refVS.has(v)) return;
+        vs.push({
+          'server-name': s['server.name'],
+          'datacenter': s['server.datacenter'],
+          'vs-name': v['vs.name'],
+          'vs-ip：port': v['vs.ip-port'],
+          'vs-monitor': v['vs.monitor'],
+          'vs-status': v['vs.status']
+        });
+      });
+    });
+    return { pools: pools, servers: servers, vs: vs };
   }
 
   /** 主入口：解析配置文本，返回 25 列行数据 */
@@ -424,7 +514,35 @@ var F5GtmProcess = (function () {
         if (typeof row[k] === 'string') row[k] = row[k].replace(/\/Common\//g, '');
       });
     });
-    result.stats.row = result.rows.length;
+    // 空值填默认（分层）：
+    //   域名层（wideip.pool-ratio）所有行都填；
+    //   地址池/member 层仅当该行真正引用了地址池时填，未引用地址池的“新建域名”留空。
+    result.rows.forEach(function (row) {
+      Object.keys(WIDEIP_DEFAULTS).forEach(function (k) {
+        if (!row[k]) row[k] = WIDEIP_DEFAULTS[k];
+      });
+      if (row.__hasPool) {
+        Object.keys(POOL_DEFAULTS).forEach(function (k) {
+          if (!row[k]) row[k] = POOL_DEFAULTS[k];
+        });
+      }
+      delete row.__hasPool;   // 移除内部标记，避免污染导出列
+    });
+    // 未引用对象（同样统一去掉 /Common/ 前缀）
+    result.unreferenced = computeUnreferenced(obj);
+    [result.unreferenced.pools, result.unreferenced.servers, result.unreferenced.vs].forEach(function (arr) {
+      arr.forEach(function (o) {
+        Object.keys(o).forEach(function (k) {
+          if (typeof o[k] === 'string') o[k] = o[k].replace(/\/Common\//g, '');
+        });
+      });
+    });
+    // 未引用地址池导出也补默认值（配置有值取原值，仅空填默认）
+    result.unreferenced.pools.forEach(function (p) {
+      if (!p['load-balancing-mode']) p['load-balancing-mode'] = POOL_DEFAULTS['pool.load-balancing-mode'];
+      if (!p['alternate-mode']) p['alternate-mode'] = POOL_DEFAULTS['pool.alternate-mode'];
+      if (!p['fallback-mode']) p['fallback-mode'] = POOL_DEFAULTS['pool.fallback-mode'];
+    });
     result.stats.blocks = Object.keys(data).length;
     result.stats.pools = Object.keys(obj.poolDict.a).length + Object.keys(obj.poolDict.aaaa).length;
     result.stats.wideipsA = Object.keys(obj.wideipDict.a).length;
@@ -432,41 +550,15 @@ var F5GtmProcess = (function () {
     return result;
   }
 
-  /** CSV 使用 UTF-8 BOM；保留字段顺序，转义特殊字符及电子表格公式前缀。 */
-  function escapeCsvCell(val) {
-    var s = val === null || val === undefined ? '' : String(val);
-    if (/^[\t\r\n ]*[=+\-@]/.test(s) || /^[\t\r\n]/.test(s)) s = "'" + s;
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-
-  function toCsv(rows, columns, headers) {
-    var lines = [headers.map(escapeCsvCell).join(',')];
-    rows.forEach(function (row) {
-      lines.push(columns.map(function (col) { return escapeCsvCell(row[col]); }).join(','));
-    });
-    return '\uFEFF' + lines.join('\r\n');
-  }
-
-  function filterRows(rows, query, columns) {
-    var q = String(query || '').trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter(function (row) {
-      return columns.some(function (col) {
-        return row[col] !== null && row[col] !== undefined && String(row[col]).toLowerCase().indexOf(q) >= 0;
-      });
-    });
-  }
-
   return {
-    toCsv: toCsv,
-    filterRows: filterRows,
     COLUMNS: COLUMNS,
     parse: parse,
     parseTmsh: parseTmsh,
     buildObjects: buildObjects,
     buildRows: buildRows,
+    computeUnreferenced: computeUnreferenced,
     failureRcodeResponse: failureRcodeResponse
   };
 })();
 
-if (typeof module !== 'undefined' && module.exports) module.exports = F5GtmProcess;
+if (typeof module !== 'undefined' && module.exports) module.exports = F5Parser;
