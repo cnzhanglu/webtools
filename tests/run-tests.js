@@ -104,6 +104,11 @@ require('./gslb-commands.test.js')(test, assert, assertEq);
 console.log('\nGslbTopology');
 require('./gslb-topology.test.js')(test, assert, assertEq);
 
+loadScript('tools/gslb-json-compare/js/fields.js');
+loadScript('tools/gslb-json-compare/js/process.js');
+console.log('\nGslbCompare');
+require('./gslb-compare.test.js')(test, assert, assertEq);
+
 loadScript('tools/dynamic-routing/js/process.js');
 console.log('\nDynamicRoutingProcess');
 require('./dynamic-routing.test.js')(test, assert, assertEq);

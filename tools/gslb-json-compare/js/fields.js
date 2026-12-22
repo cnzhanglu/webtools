@@ -23,6 +23,14 @@ var GslbCompareFields = (function () {
     { key: 'member.dc_pass', title: '服务成员健康检查有效性', checked: false }
   ];
 
+  var POOL_KEY_COLUMNS = [
+    { key: 'pool.name', title: '全局地址池名称' }
+  ];
+
+  var POOL_STATUS_COLUMNS = [
+    { key: 'pool.enable', title: '全局地址池是否启用', checked: true }
+  ];
+
   function keyLabel(key) {
     var i;
     for (i = 0; i < KEY_COLUMNS.length; i++) {
@@ -31,12 +39,17 @@ var GslbCompareFields = (function () {
     for (i = 0; i < STATUS_COLUMNS.length; i++) {
       if (STATUS_COLUMNS[i].key === key) return STATUS_COLUMNS[i].title;
     }
+    for (i = 0; i < POOL_STATUS_COLUMNS.length; i++) {
+      if (POOL_STATUS_COLUMNS[i].key === key) return POOL_STATUS_COLUMNS[i].title;
+    }
     return key;
   }
 
   return {
     KEY_COLUMNS: KEY_COLUMNS,
     STATUS_COLUMNS: STATUS_COLUMNS,
+    POOL_KEY_COLUMNS: POOL_KEY_COLUMNS,
+    POOL_STATUS_COLUMNS: POOL_STATUS_COLUMNS,
     keyLabel: keyLabel
   };
 })();

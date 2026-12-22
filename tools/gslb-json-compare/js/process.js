@@ -144,6 +144,26 @@ var GslbCompareProcess = (function () {
     return rowMap;
   }
 
+  // Compare global pool objects independently of domain references and members.
+  function extractPoolRows(jsonData) {
+    var rowMap = Object.create(null);
+    var pools = jsonData && Array.isArray(jsonData.gpool) ? jsonData.gpool : [];
+    for (var i = 0; i < pools.length; i++) {
+      var pool = pools[i];
+      if (!pool || typeof pool !== 'object') continue;
+      var name = trimString(pool.name);
+      if (!name) continue;
+      var enable = pool.enable;
+      var row = { key: name, 'pool.name': name, statuses: {} };
+      // Missing/empty values are unknown, not disabled.
+      if (isScalar(enable) && enable !== null && trimString(enable) !== '') {
+        row.statuses['pool.enable'] = enable;
+      }
+      rowMap[name] = row;
+    }
+    return rowMap;
+  }
+
   function normalizeDisplayName(name, fallback) {
     var s = trimString(name);
     if (!s) s = trimString(fallback);
@@ -192,13 +212,14 @@ var GslbCompareProcess = (function () {
     return '一致';
   }
 
-  function buildComparison(files, selectedStatusKeys) {
+  function buildComparison(files, selectedStatusKeys, keyColumns) {
+    keyColumns = keyColumns || GslbCompareFields.KEY_COLUMNS;
     var safeKeys = selectedStatusKeys && selectedStatusKeys.length
       ? selectedStatusKeys.slice()
       : ['member.status'];
 
     buildUniqueDisplayNames(files);
-    var allKeys = {};
+    var allKeys = Object.create(null);
     var i, k, s;
     for (i = 0; i < files.length; i++) {
       var map = files[i].rowMap || {};
@@ -221,14 +242,11 @@ var GslbCompareProcess = (function () {
         }
       }
       if (!base) continue;
-      var out = {
-        'domain.name': base['domain.name'],
-        'domain.type': base['domain.type'],
-        'member.dc_name': base['member.dc_name'],
-        'member.gmember_name': base['member.gmember_name'],
-        'member.ip': base['member.ip'],
-        'member.port': base['member.port']
-      };
+      var out = {};
+      for (var c = 0; c < keyColumns.length; c++) {
+        var keyColumn = keyColumns[c].key;
+        out[keyColumn] = base[keyColumn];
+      }
 
       var summary = '一致';
       for (s = 0; s < safeKeys.length; s++) {
@@ -244,7 +262,7 @@ var GslbCompareProcess = (function () {
             var vv = item.statuses[sk];
             var displayVal = vv === undefined || vv === null ? '' : vv;
             out[colName] = displayVal;
-            compareValues.push(displayVal);
+            compareValues.push(sk === 'pool.enable' && displayVal === '' ? MISSING : displayVal);
           }
         }
         var result = calcStatus(compareValues);
@@ -257,17 +275,12 @@ var GslbCompareProcess = (function () {
     }
 
     rows.sort(function (a, b) {
-      var x = String(a['domain.name']).localeCompare(String(b['domain.name']));
-      if (x !== 0) return x;
-      x = String(a['domain.type']).localeCompare(String(b['domain.type']));
-      if (x !== 0) return x;
-      x = String(a['member.dc_name']).localeCompare(String(b['member.dc_name']));
-      if (x !== 0) return x;
-      x = String(a['member.gmember_name']).localeCompare(String(b['member.gmember_name']));
-      if (x !== 0) return x;
-      x = String(a['member.ip']).localeCompare(String(b['member.ip']));
-      if (x !== 0) return x;
-      return String(a['member.port']).localeCompare(String(b['member.port']));
+      for (var c = 0; c < keyColumns.length; c++) {
+        var keyColumn = keyColumns[c].key;
+        var x = String(a[keyColumn]).localeCompare(String(b[keyColumn]));
+        if (x !== 0) return x;
+      }
+      return 0;
     });
 
     return rows;
@@ -275,6 +288,7 @@ var GslbCompareProcess = (function () {
 
   return {
     extractRows: extractRows,
+    extractPoolRows: extractPoolRows,
     buildComparison: buildComparison,
     normalizeDisplayName: normalizeDisplayName
   };

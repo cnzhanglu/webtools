@@ -15,6 +15,7 @@ var GslbCompareApp = (function () {
     });
     document.getElementById('file-input').addEventListener('change', onFilesSelected);
     document.getElementById('btn-preview').addEventListener('click', previewCompare);
+    document.getElementById('compare-mode').addEventListener('change', onCompareModeChange);
     document.getElementById('btn-export').addEventListener('click', exportExcel);
     document.getElementById('filter-query').addEventListener('input', onFilterChange);
     document.getElementById('filter-result').addEventListener('change', onFilterChange);
@@ -31,18 +32,42 @@ var GslbCompareApp = (function () {
     document.getElementById('status-text').textContent = text;
   }
 
+  function isPoolMode() {
+    return document.getElementById('compare-mode').value === 'pool';
+  }
+
+  function onCompareModeChange() {
+    lastRows = [];
+    lastColumns = [];
+    for (var i = 0; i < files.length; i++) files[i].rowCount = 0;
+    renderFieldOptions();
+    renderFileList();
+    renderTable([]);
+    document.getElementById('filter-query').placeholder = isPoolMode()
+      ? '输入关键字过滤（全局地址池名称、状态等）'
+      : '输入关键字过滤（域名、成员、状态等）';
+    clearFilter();
+    setStatus(files.length ? '状态：已加载 ' + files.length + ' 个文件，请重新预览对比' : '状态：请先导入至少 2 个 JSON 文件');
+  }
+
   function renderFieldOptions() {
     var root = document.getElementById('field-options');
     root.innerHTML = '';
+    var poolMode = isPoolMode();
+    var definitions = poolMode ? GslbCompareFields.POOL_STATUS_COLUMNS : GslbCompareFields.STATUS_COLUMNS;
+    document.getElementById('field-title').textContent = poolMode
+      ? '对比列（按全局地址池名称对齐，包含未被域名引用的地址池）'
+      : '对比列（默认仅“成员最终健康检测状态”）';
     var i;
-    for (i = 0; i < GslbCompareFields.STATUS_COLUMNS.length; i++) {
-      var def = GslbCompareFields.STATUS_COLUMNS[i];
+    for (i = 0; i < definitions.length; i++) {
+      var def = definitions[i];
       var label = document.createElement('label');
       label.className = 'check-item';
       var cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.value = def.key;
       cb.checked = !!def.checked;
+      cb.disabled = poolMode;
       label.appendChild(cb);
       var text = document.createElement('span');
       text.textContent = def.title;
@@ -52,6 +77,7 @@ var GslbCompareApp = (function () {
   }
 
   function selectedStatusKeys() {
+    if (isPoolMode()) return ['pool.enable'];
     var nodes = document.querySelectorAll('#field-options input[type="checkbox"]:checked');
     var out = [];
     var i;
@@ -164,11 +190,11 @@ var GslbCompareApp = (function () {
     }
   }
 
-  function buildColumns(statusKeys) {
+  function buildColumns(statusKeys, keyColumns) {
     var columns = [];
     var i, s;
-    for (i = 0; i < GslbCompareFields.KEY_COLUMNS.length; i++) {
-      columns.push({ key: GslbCompareFields.KEY_COLUMNS[i].key, title: GslbCompareFields.KEY_COLUMNS[i].title });
+    for (i = 0; i < keyColumns.length; i++) {
+      columns.push({ key: keyColumns[i].key, title: keyColumns[i].title });
     }
     for (s = 0; s < statusKeys.length; s++) {
       var sk = statusKeys[s];
@@ -191,16 +217,20 @@ var GslbCompareApp = (function () {
     }
 
     var statusKeys = selectedStatusKeys();
+    var poolMode = isPoolMode();
+    var keyColumns = poolMode ? GslbCompareFields.POOL_KEY_COLUMNS : GslbCompareFields.KEY_COLUMNS;
     var i;
     for (i = 0; i < files.length; i++) {
       files[i].displayName = GslbCompareProcess.normalizeDisplayName(files[i].displayName, defaultName(files[i].originFileName));
-      files[i].rowMap = GslbCompareProcess.extractRows(files[i].jsonData, statusKeys);
+      files[i].rowMap = poolMode
+        ? GslbCompareProcess.extractPoolRows(files[i].jsonData)
+        : GslbCompareProcess.extractRows(files[i].jsonData, statusKeys);
       files[i].rowCount = Object.keys(files[i].rowMap).length;
     }
     renderFileList();
 
-    lastRows = GslbCompareProcess.buildComparison(files, statusKeys);
-    lastColumns = buildColumns(statusKeys);
+    lastRows = GslbCompareProcess.buildComparison(files, statusKeys, keyColumns);
+    lastColumns = buildColumns(statusKeys, keyColumns);
     applyFilterAndRender();
     setStatus('状态：对比完成，共 ' + lastRows.length + ' 条唯一记录');
   }
@@ -311,7 +341,7 @@ var GslbCompareApp = (function () {
     var headers = lastColumns.map(function (c) { return c.title; });
     var widths = lastColumns.map(function () { return 20; });
     var bytes = BocXlsx.generate(rows, {
-      sheetName: 'GSLB对比',
+      sheetName: isPoolMode() ? '全局地址池对比' : 'GSLB对比',
       headers: headers,
       colWidths: widths,
       rowMapper: function (row) {
