@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "profileId": "project-cmbc-template",
+  "profileName": "当前项目模板（可按项目复制修改）",
+  "description": "由当前项目验证过的口径生成；新建项目建议从通用严格模式开始。",
+  "dcMap": {
+    "PBA4_TEL": "aw_tel",
+    "PBA4_UNICOM": "aw_cnc",
+    "PBA4_CMCC": "aw_mobile",
+    "MPA4_TEL": "szbj_tel",
+    "MPA4_UNICOM": "szbj_unicom",
+    "MPA4_CMCC": "mp_mobile",
+    "MPA4_EDU": "mp_edu"
+  },
+  "boolMap": { "yes": "enabled", "no": "disabled" },
+  "frrMap": { "return_to_dns": "disabled", "noerror": "enabled" },
+  "wideipAlgoMap": { "sp": "topology" },
+  "poolPrimaryAlgoZ": ["wrr"],
+  "poolPrimaryAlgoF": ["ratio", "lowest-round-trip-time"],
+  "poolBackupAlgoMap": { "none": "none", "rr": "round-robin" },
+  "hmFlagMap": { "no": "enable", "yes": "disable" },
+  "poolNameRules": {
+    "enableAaaaSuffix": true,
+    "aaaaSuffix": "_AAAA",
+    "enableTest6Map": false,
+    "test6Map": {}
+  },
+  "poolNameSteps": [],
+  "valueMaps": {},
+  "equivalenceGroups": {},
+  "fieldBindings": {},
+  "compareFields": [
+    "域名启用",
+    "失败应答策略",
+    "域名负载均衡算法",
+    "地址池类型",
+    "TTL",
+    "地址池主算法",
+    "地址池备算法",
+    "地址池是否启用",
+    "健康检查有效性",
+    "成员端口",
+    "健康检查模板",
+    "地址池成员是否启用",
+    "服务成员状态",
+    "成员权重"
+  ],
+  "options": {
+    "excludeRatioZero": true,
+    "ignoreF5BlankTtl": true
+  },
+  "f5OnlyFields": ["fallback-mode", "server-name", "vs-ip：port", "pool-ratio"],
+  "pendingFields": ["域名负载均衡算法", "地址池主算法", "地址池备算法"]
+}

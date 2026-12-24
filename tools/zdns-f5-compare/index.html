@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZDNS / F5 配置文件对比</title>
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#2563a8">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="工具箱">
+<link rel="icon" href="../../icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="../../icons/icon-192.png">
+<link rel="stylesheet" href="../../shared/css/common.css">
+<link rel="stylesheet" href="css/tool.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div>
+    <h1>ZDNS / F5 配置文件对比</h1>
+    <p>支持 ZDNS CSV / JSON 与 F5 CSV / BIG-IP conf；按 L1 域名调用池 → L2 地址池成员 → L3 IP 参数三层校验。规则按项目独立配置，每层并列展示双方内容。</p>
+  </div>
+  <a class="header-back" href="../../index.html">← 返回工具箱</a>
+</header>
+
+<div class="page-main compare-main">
+  <div class="panel">
+    <div class="panel-header">
+      <h2>文件与对比口径</h2>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btn-run" type="button">🔍 开始对比</button>
+        <button class="btn btn-success" id="btn-export-all" type="button">📦 打包导出全部 CSV</button>
+        <button class="btn btn-outline" id="btn-export-current" type="button">📄 导出当前表 CSV</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="status-bar" id="status-text">状态：请选择输入方式并导入两侧文件</div>
+
+      <div class="mode-row">
+        <span class="mode-label">输入方式</span>
+        <button class="mode-btn active" id="mode-csv" type="button">导出表对比</button>
+        <button class="mode-btn" id="mode-config" type="button">配置文件对比</button>
+        <span class="mode-tip" id="mode-tip">ZDNS CSV + F5 CSV，兼容原有导出表。</span>
+      </div>
+
+      <div class="file-grid">
+        <div class="file-slot">
+          <div class="slot-title" id="zdns-slot-title">ZDNS GSLB 导出 CSV</div>
+          <input type="file" id="file-zdns" accept=".csv,text/csv" hidden>
+          <button class="btn btn-outline btn-sm" id="btn-pick-zdns" type="button">选择 ZDNS CSV</button>
+          <span class="file-meta" id="meta-zdns">未选择</span>
+        </div>
+        <div class="file-slot">
+          <div class="slot-title" id="f5-slot-title">F5 BIG-IP GTM 导出 CSV</div>
+          <input type="file" id="file-f5" accept=".csv,text/csv" hidden>
+          <button class="btn btn-outline btn-sm" id="btn-pick-f5" type="button">选择 F5 CSV</button>
+          <span class="file-meta" id="meta-f5">未选择</span>
+        </div>
+      </div>
+
+      <div class="section-title">口径开关</div>
+      <div class="option-row">
+        <label class="check-item"><input type="checkbox" id="opt-ratio0" checked> F5 pool-member-ratio=0 视为占位成员，不计入差异</label>
+        <label class="check-item"><input type="checkbox" id="opt-blank-ttl" checked> F5 TTL 为空按全局默认处理，不判差异</label>
+        <label class="check-item"><input type="checkbox" id="opt-aaaa-suffix" checked> 启用 ZDNS AAAA 追加记录类型后缀规则（F5 允许 A/AAAA 重名），后缀：<input type="text" id="aaaa-suffix-text" value="_AAAA" style="width:100px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:4px"></label>
+        <label class="check-item"><input type="checkbox" id="opt-test6-map"> 启用地址池名称映射（旧名→新名，精确匹配）</label>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="btn btn-outline btn-sm" id="btn-test6-import" type="button">导入地址池映射关系表</button>
+          <span class="rules-tip" id="test6-map-status">未加载映射</span>
+          <input type="file" id="file-test6-map" accept=".txt,.json,text/plain,application/json" hidden>
+        </div>
+      </div>
+
+      <details class="rules-details">
+        <summary>默认规则</summary>
+        <div class="rules-body">
+          <p class="rules-tip">默认加载「通用默认模板」，已包含 F5 / ZDNS 的通用参数对应关系，不包含项目专属数据中心或地址池名称映射。可在下方规则框中补充项目规则；修改后点击「开始对比」即生效。</p>
+          <details class="rule-guide">
+            <summary>规则修改说明（先看这里）</summary>
+            <div class="rule-guide-body" id="rule-guide-body"></div>
+          </details>
+          <textarea id="rules-json-text" class="json-text" rows="18" spellcheck="false" aria-label="默认规则 JSON"></textarea>
+          <div class="field-error" id="rules-error"></div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <h2>三层下钻看板</h2>
+      <span class="stat-badge" id="layer-badge">—</span>
+    </div>
+    <div class="panel-body" style="padding:0">
+      <div class="layer-grid" id="layer-grid">
+        <div class="empty-hint stat-empty" style="padding:16px">执行对比后显示三层卡片</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel preview-panel">
+    <div class="panel-header">
+      <h2>分类明细</h2>
+      <span class="stat-badge" id="preview-badge">—</span>
+    </div>
+    <div class="tab-bar" id="tab-bar"></div>
+    <div class="preview-toolbar">
+      <input type="search" id="filter-query" class="filter-input" placeholder="输入关键字过滤（域名、池名、成员、状态等）">
+      <select id="filter-mode" class="filter-select">
+        <option value="all">全部行</option>
+        <option value="diff">仅差异 / 异常行</option>
+      </select>
+      <button class="btn btn-outline btn-sm" id="btn-clear-filter" type="button">清除</button>
+    </div>
+    <div class="panel-body" style="padding:0">
+      <div class="preview-scroll">
+        <table id="preview-table">
+          <thead id="preview-head"></thead>
+          <tbody id="preview-body">
+            <tr><td><span class="empty-hint">导入两侧文件并点击「开始对比」查看结果</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="preview-note" id="preview-note"></div>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">
+  工具箱 · 纯静态前端 · 数据不出浏览器<br>
+  <a href="https://github.com/cnzhanglu/webtools" target="_blank" rel="noopener noreferrer">离线文件下载 GitHub</a>
+</footer>
+
+<script src="../../shared/js/utils.js"></script>
+<script src="../../shared/js/xlsx.js"></script>
+<script src="../../shared/js/csv.js"></script>
+<script src="../f5-gtm-export/js/parser.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/adapters.js"></script>
+<script src="js/process.js"></script>
+<script src="js/app.js"></script>
+<script src="../../shared/js/pwa.js"></script>
+</body>
+</html>

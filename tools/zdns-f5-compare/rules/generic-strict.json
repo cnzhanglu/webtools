@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "dcMap": {},
+  "boolMap": {
+    "yes": "enabled",
+    "no": "disabled"
+  },
+  "frrMap": {
+    "return_to_dns": "disabled",
+    "noerror": "enabled"
+  },
+  "wideipAlgoMap": {
+    "sp": "topology",
+    "rr": "round-robin",
+    "ga": "global-availability"
+  },
+  "poolPrimaryAlgoZ": ["wrr", "sp", "ga", "rr"],
+  "poolPrimaryAlgoF": ["ratio", "lowest-round-trip-time", "topology", "global-availability", "round-robin"],
+  "poolPrimaryAlgoGroups": [
+    { "z": ["wrr"], "f": ["ratio", "lowest-round-trip-time"] },
+    { "z": ["sp"], "f": ["topology"] },
+    { "z": ["ga"], "f": ["global-availability"] },
+    { "z": ["rr"], "f": ["round-robin"] }
+  ],
+  "poolBackupAlgoMap": {
+    "none": "none",
+    "rr": "round-robin",
+    "ga": "global-availability",
+    "sp": "topology"
+  },
+  "hmFlagMap": {
+    "no": "enable",
+    "yes": "disable"
+  },
+  "f5OnlyFields": ["fallback-mode", "server-name", "vs-ip：port", "pool-ratio"],
+  "pendingFields": [
+    "域名启用",
+    "失败应答策略",
+    "域名负载均衡算法",
+    "地址池类型",
+    "TTL",
+    "地址池主算法",
+    "地址池备算法",
+    "地址池是否启用",
+    "健康检查有效性",
+    "成员端口",
+    "健康检查模板",
+    "地址池成员是否启用",
+    "服务成员状态",
+    "成员权重"
+  ],
+  "options": {
+    "excludeRatioZero": true,
+    "ignoreF5BlankTtl": true
+  },
+  "valueMaps": {},
+  "equivalenceGroups": {},
+  "fieldBindings": {},
+  "compareFields": [
+    "域名启用",
+    "失败应答策略",
+    "域名负载均衡算法",
+    "地址池类型",
+    "TTL",
+    "地址池主算法",
+    "地址池备算法",
+    "地址池是否启用",
+    "健康检查有效性",
+    "成员端口",
+    "健康检查模板",
+    "地址池成员是否启用",
+    "服务成员状态",
+    "成员权重"
+  ],
+  "poolNameSteps": [],
+  "schemaVersion": 2
+}

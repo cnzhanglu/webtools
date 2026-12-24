@@ -8,7 +8,7 @@
  *   - failure-rcode-response 三条规则
  *   - State/status 列：有 disabled flag -> disabled，无 -> enabled
  *   - 空值默认（配置有值取原值，仅空时填默认）:
- *       域名层（wideip.pool-ratio -> 1）：所有域名行都填；
+ *       域名层（wideip.pool-lb-mode -> round-robin；wideip.pool-ratio -> 1）：所有域名行都填；
  *       地址池/member 层（见 POOL_DEFAULTS）：仅当该域名真正引用了地址池时才填，
  *       没有引用地址池的“新建域名”只给域名层默认值，其余留空。
  *       未引用地址池导出同样补地址池层默认值。
@@ -32,6 +32,7 @@ var F5Parser = (function () {
 
   /** 默认值分层：域名层（任何域名行都填） vs 地址池层（仅引用了地址池的行才填） */
   var WIDEIP_DEFAULTS = {
+    'wideip.pool-lb-mode': 'round-robin',
     'wideip.pool-ratio': '1'
   };
   var POOL_DEFAULTS = {
@@ -178,6 +179,33 @@ var F5Parser = (function () {
     return tail.toLowerCase();
   }
 
+  /**
+   * 成员节点名切分（按已知 server 名做前缀匹配）。
+   * 真实导出的 tmsh 里 IPv6 地址冒号常常没有转义（如
+   * /Common/server_amrs2_ipv6_YZ:vs_amrs2_fd00:0:2:1200:11:175:32:71_8848），
+   * 单纯按冒号切分会把 vs 名切碎、导致 server 关联失败、整行成员丢失。
+   */
+  function splitMemberKeyByServer(memberKey, serverNameKeys) {
+    var k = String(memberKey).replace(/\/Common\//g, '');
+    var i;
+    // 1) 原样大小写精确匹配（配置里可能存在只差大小写的同名 server）
+    for (i = 0; i < serverNameKeys.length; i++) {
+      var s = serverNameKeys[i];
+      if (k.length > s.length && k.slice(0, s.length) === s && k.charAt(s.length) === ':') {
+        return [k.slice(0, s.length), k.slice(s.length + 1)];
+      }
+    }
+    // 2) 忽略大小写再匹配一次
+    var lower = k.toLowerCase();
+    for (i = 0; i < serverNameKeys.length; i++) {
+      var sl = serverNameKeys[i].toLowerCase();
+      if (lower.length > sl.length && lower.slice(0, sl.length) === sl && lower.charAt(sl.length) === ':') {
+        return [k.slice(0, sl.length), k.slice(sl.length + 1)];
+      }
+    }
+    return splitMemberKey(memberKey);
+  }
+
   function memberKeyToIp(memberKey, typ) {
     var ref = splitMemberKey(memberKey);
     return vsRefToIp(ref[1], typ);
@@ -202,6 +230,7 @@ var F5Parser = (function () {
   function buildObjects(data) {
     var serverDict = {};        // 按设备地址
     var serverByName = {};      // 按 server 完整名（去 /Common/、小写）
+    var serverByExact = {};     // 按 server 完整名（去 /Common/，保留原大小写）
     var poolDict = { a: {}, aaaa: {} };
     var wideipDict = { a: {}, aaaa: {} };
     // 未引用对象统计：对象全集 + 被引用标记（引用同一对象引用，Has 判断可靠）
@@ -209,6 +238,16 @@ var F5Parser = (function () {
     var refPools = {};
     var refServers = new Set();
     var refVS = new Set();
+
+    // 预扫描：收集 server 全名（去掉 /Common/，保留原大小写），供成员节点名切分时做前缀匹配
+    var serverNameKeys = [];
+    Object.keys(data).forEach(function (key) {
+      var parts = key.split(/\s+/);
+      if (parts.length >= 3 && parts[0] === 'gtm' && parts[1] === 'server') {
+        serverNameKeys.push(parts.slice(2).join(' ').replace(/\/Common\//g, ''));
+      }
+    });
+    serverNameKeys.sort(function (a, b) { return b.length - a.length; });
 
     Object.keys(data).forEach(function (key) {
       var item = data[key];
@@ -264,6 +303,7 @@ var F5Parser = (function () {
         var nameKey = serverFull.replace(/\/Common\//g, '').toLowerCase();
         serverByName[nameKey] = rec;
         serverByName[serverFull.toLowerCase()] = rec;
+        serverByExact[serverFull.replace(/\/Common\//g, '')] = rec;
         return;
       }
 
@@ -277,11 +317,13 @@ var F5Parser = (function () {
         if (membersBlock && typeof membersBlock === 'object') {
           Object.keys(membersBlock).forEach(function (mname) {
             var mi = membersBlock[mname] && typeof membersBlock[mname] === 'object' ? membersBlock[mname] : {};
-            var ref = splitMemberKey(mname);
+            var ref = splitMemberKeyByServer(mname, serverNameKeys);
             var serverRef = ref[0], vsRef = ref[1];
             // 策略1: server 名精确匹配（新版配置 LTM/LTM_gz/www_aaaa）
             var nameKey2 = serverRef.replace(/\/Common\//g, '').toLowerCase();
-            var srv = serverByName[nameKey2] || serverByName[serverRef.toLowerCase()] || {};
+            // 大小写精确匹配优先：配置里可能存在只差大小写的同名 server（server_IFMS / server_ifms）
+            var srv = serverByExact[serverRef.replace(/\/Common\//g, '')]
+              || serverByName[nameKey2] || serverByName[serverRef.toLowerCase()] || {};
             var srvIp = '';
             if (!srv || !Object.keys(srv).length) {
               // 策略2: 用 vsRef 还原 IP 匹配设备地址（旧版配置）

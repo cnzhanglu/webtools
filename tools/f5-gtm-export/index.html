@@ -102,7 +102,7 @@
 2. State/status 列：配置有 disabled 标记 -> disabled，无 -> enabled。
 3. 所有单元格统一去掉 /Common/ 前缀。
 4. 空值默认（分层，配置有值取原值、仅空才补）：
-   - 域名层（pool-ratio -> 1）：所有域名行都补；
+   - 域名层（pool-lb-mode -> round-robin；pool-ratio -> 1）：所有域名行都补；
    - 地址池/member 层（Verify Member Availability -> enable；pool-member-ratio -> 1；load-balancing-mode / alternate-mode -> round-robin；fallback-mode -> return_to_dns）：
      仅当该域名真正引用了地址池时才补；新建的、未引用地址池的域名只给域名层默认值，其余列留空。
    - 未引用地址池导出同样补地址池层默认值。
