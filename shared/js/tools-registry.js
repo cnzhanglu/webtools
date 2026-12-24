@@ -102,6 +102,14 @@ var BocToolRegistry = {
       status: 'ready',
     },
     {
+      id: 'zdns-f5-compare',
+      name: 'ZDNS / F5 配置文件对比',
+      description: '支持 ZDNS CSV/JSON 与 F5 CSV/BIG-IP conf，按 L1 域名调用池 → L2 地址池成员 → L3 IP 参数三层校验；项目规则包可配置字段、枚举、算法等价与池名归一化，支持本机保存、规则说明及 20 类 CSV 导出。',
+      tags: ['GSLB', 'F5', 'ZDNS', 'CSV', 'JSON', 'CONF', '对比'],
+      path: 'tools/zdns-f5-compare/index.html',
+      status: 'ready',
+    },
+    {
       id: 'iptables-gen',
       name: 'iptables 规则生成',
       description: '固定前缀策略 + 白名单（DNS/集群内部/SNMP/mgmt）+ 结尾拒绝，三段式生成 iptables/ip6tables 规则字符串；IPv4/IPv6 分离，支持合法性校验、现有规则导入识别、可编辑模板与单文件多设备本地存储。',

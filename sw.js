@@ -12,7 +12,7 @@
  *
  * 新增工具时请将对应静态资源追加到 PRECACHE_URLS，并递增 CACHE_VERSION。
  */
-var CACHE_VERSION = 'webtools-v64';
+var CACHE_VERSION = 'webtools-v65';
 var CACHE_NAME = CACHE_VERSION;
 
 var PRECACHE_URLS = [
@@ -60,7 +60,7 @@ var PRECACHE_URLS = [
   './tools/f5-gtm-export/',
   './tools/f5-gtm-export/css/tool.css',
   './tools/f5-gtm-export/js/fields.js',
-  './tools/f5-gtm-export/js/process.js',
+  './tools/f5-gtm-export/js/parser.js',
   './tools/f5-gtm-export/js/transfer.js',
   './tools/f5-gtm-export/js/app.js',
   './tools/gslb-json-compare/',
@@ -68,6 +68,16 @@ var PRECACHE_URLS = [
   './tools/gslb-json-compare/js/fields.js',
   './tools/gslb-json-compare/js/process.js',
   './tools/gslb-json-compare/js/app.js',
+  './shared/js/csv.js',
+  './tools/zdns-f5-compare/',
+  './tools/zdns-f5-compare/css/tool.css',
+  './tools/zdns-f5-compare/js/rules.js',
+  './tools/zdns-f5-compare/js/adapters.js',
+  './tools/f5-gtm-export/js/parser.js',
+  './tools/zdns-f5-compare/js/process.js',
+  './tools/zdns-f5-compare/js/app.js',
+  './tools/zdns-f5-compare/rules/generic-strict.json',
+  './tools/zdns-f5-compare/rules/project-template.json',
   './tools/cidr-vs/',
   './tools/cidr-vs/css/tool.css',
   './tools/cidr-vs/js/process.js',
